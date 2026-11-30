@@ -6,10 +6,13 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
+from pydantic import ValidationError
 
+from src.measure_steps import _add_merge_key_contracts
 from src.orchestrate import build_step_plan, run_step_plan
-from src.step_runner import SasFrame, StepExecutionError, StepRunner, expand_name_list, macro_name
+from src.step_runner import SasFrame, StepExecutionError, StepRunner, _code_problem, expand_name_list, macro_name
 from src.translator import GeminiSASTranslator
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,6 +61,59 @@ class StepRunnerTests(unittest.TestCase):
         result = run_step_plan(plan, runner, initial_datasets=datasets or {})
         return runner, translator, result
 
+    def test_float_column_rejects_character_write_with_actionable_feedback(self):
+        step = data_step()
+        code = ("df = datasets['WORK.A'].copy()\ndf['label'] = np.nan\n"
+                "df.loc[df['count'] == 1, 'label'] = 'eligible '\noutputs = {'WORK.B': df}")
+        runner = StepRunner(FakeTranslator({step['id']: code}), approve)
+        with self.assertRaisesRegex(StepExecutionError, "index-aligned") as exc:
+            runner.execute_step(step, {}, {"WORK.A": pd.DataFrame({"count": [1, 2]})})
+        self.assertIn("df.loc[", str(exc.exception))
+
+    def test_ndarray_missing_value_feedback_uses_the_runtime_receiver(self):
+        step = data_step("weights", outputs=("WORK.B",))
+        source = ("s = datasets['WORK.A']['x']\n"
+                  "weight = np.where(s.isna(), np.nan, 1.)\n"
+                  "outputs = {'WORK.B': pd.DataFrame({'missing': weight.isna()}, index=s.index)}")
+        inputs = {"WORK.A": pd.DataFrame({"x": [1., None]}, index=[50, 20])}
+        runner = StepRunner(FakeTranslator({"weights": source}), approve)
+        with self.assertRaisesRegex(StepExecutionError, r"receiver is an ndarray.*pd.isna"):
+            runner.execute_step(step, {}, inputs)
+        corrected = source.replace("weight.isna()", "pd.isna(weight)")
+        _, _, result = self.run_plan([step], {"weights": corrected}, datasets=inputs)
+        pd.testing.assert_frame_equal(result["datasets"]["WORK.B"],
+                                      pd.DataFrame({"missing": [False, True]}, index=[50, 20]))
+
+    def test_macro_keep_rejects_an_invented_output_column_at_the_caller(self):
+        step = dict(data_step("average"), macro_keep_columns={"WORK.B": ["Score_Nat"]})
+        wrong = "outputs = {'WORK.B': pd.DataFrame({'var': [1.]})}"
+        runner = StepRunner(FakeTranslator({"average": wrong}), approve)
+        inputs = {"WORK.A": pd.DataFrame({"score": [1.]})}
+        with self.assertRaisesRegex(StepExecutionError, "average:.*SAS macro KEEP columns.*SCORE_NAT"):
+            runner.execute_step(step, {}, inputs)
+        correct = wrong.replace("'var': [1.]", "'Score_Nat': [np.nan]")
+        _, _, result = self.run_plan([step], {"average": correct}, datasets=inputs)
+        pd.testing.assert_frame_equal(result["datasets"]["WORK.B"], pd.DataFrame({"Score_Nat": [np.nan]}))
+
+    def test_star_merge_cannot_replace_source_ratings_with_missing_values(self):
+        step = next(s for s in build_step_plan(ROOT / "manifests/program2.json") if s["id"] == "data_star_2025jul")
+        _add_merge_key_contracts([step])
+        self.assertEqual(step["merge_keys"], ["PROVIDER_ID"])
+        left, right = step["inputs"]
+        datasets = {left: pd.DataFrame({"PROVIDER_ID": ["a", "b", "c"], "score": [1, 2, 3]}),
+                    right: pd.DataFrame({"PROVIDER_ID": ["a", "b"], "Star": [4., np.nan]})}
+        start = (f"merged = datasets[{left!r}].merge(datasets[{right!r}], on='PROVIDER_ID', how='outer')\n")
+        finish = "outputs = {'STAR_2025JUL': project_output_columns(merged, ['PROVIDER_ID', 'star'])}"
+        broken = start + "if 'star' not in merged.columns:\n    merged['star'] = pd.NA\n" + finish
+        runner = StepRunner(FakeTranslator({step["id"]: broken}), approve)
+        with self.assertRaisesRegex(StepExecutionError, "lost right-source values by column.*STAR") as failure:
+            runner.execute_step(step, {}, datasets)
+        self.assertEqual(failure.exception.repair_hint["target"], step["id"])
+        repaired = StepRunner(FakeTranslator({step["id"]: start + finish}), approve)
+        result = repaired.execute_step(step, {}, datasets)["datasets"]["STAR_2025JUL"]
+        self.assertEqual(result["star"][0], 4.)
+        self.assertTrue(result["star"].iloc[1:].isna().all())
+
     def test_macro_definition_is_reused_by_a_later_call(self):
         plan = [macro_step(), data_step(depends=["double_macro"])]
         code = {
@@ -89,6 +145,24 @@ class StepRunnerTests(unittest.TestCase):
         _, _, result = self.run_plan(plan, code)
 
         self.assertEqual(["P20", "P100"], list(result["datasets"]["WORK.P"].columns))
+
+    def test_output_projection_preserves_values_with_different_sas_spelling(self):
+        plan = [data_step("s", inputs=("WORK.A", "WORK.B"), outputs=("WORK.OUT",))]
+        code = {"s": "merged = pd.merge(datasets['WORK.A'], datasets['WORK.B'], on='id', how='left')\n"
+                     "outputs = {'WORK.OUT': project_output_columns(merged, ['id', 'peer', 'fixed'])}"}
+        inputs = {"WORK.A": pd.DataFrame({"id": ["001", "002"], "FIXED": [.2, .2]}),
+                  "WORK.B": pd.DataFrame({"id": ["001"], "PEER": ["eligible"]})}
+        _, _, result = self.run_plan(plan, code, datasets=inputs)
+        actual = result["datasets"]["WORK.OUT"]
+        expected = pd.DataFrame({"id": ["001", "002"], "peer": ["eligible", None], "fixed": [.2, .2]})
+        pd.testing.assert_frame_equal(pd.DataFrame(actual), expected)
+
+    def test_output_projection_reports_missing_and_ambiguous_sources(self):
+        plan = [data_step("s")]
+        code = {"s": "outputs = {'WORK.B': project_output_columns(datasets['WORK.A'], ['Peer'])}"}
+        for columns, problem in (({"id": [1]}, "missing"), ({"Peer": [1], "PEER": [2]}, "multiple")):
+            with self.subTest(problem=problem), self.assertRaisesRegex(StepExecutionError, problem):
+                self.run_plan(plan, code, datasets={"WORK.A": pd.DataFrame(columns)})
 
     def test_code_that_is_not_approved_never_runs(self):
         plan = [data_step("s", inputs=(), outputs=())]
@@ -230,6 +304,18 @@ class SasFrameTests(unittest.TestCase):
         self.assertEqual(["c"], list(frame.drop(columns=["a", "B"]).columns))
         self.assertEqual(["b", "c"], list(frame.drop(columns="a").columns))
         self.assertEqual(["b", "c"], list(frame.drop("a", axis=1).columns))
+
+    def test_case_insensitive_rename_prevents_duplicate_merge_suffixes(self):
+        source = SasFrame(pd.DataFrame({"PROVIDER_ID": ["1"], "grp_score": [2.0]}))
+        frames = [source[["PROVIDER_ID", "GRP_SCORE"]].rename(columns={"GRP_SCORE": name})
+                  for name in ("first", "second", "third", "fourth")]
+        result = frames[0]
+        for frame in frames[1:]:
+            result = result.merge(frame, on="PROVIDER_ID", how="outer")
+
+        self.assertEqual(result.columns.tolist(), ["PROVIDER_ID", "first", "second", "third", "fourth"])
+        self.assertEqual(result.iloc[0].tolist(), ["1", 2.0, 2.0, 2.0, 2.0])
+        self.assertEqual(source.columns.tolist(), ["PROVIDER_ID", "grp_score"])
 
     def test_groupby_by_another_case(self):
         frame = SasFrame(pd.DataFrame({"G": ["x", "x", "y"], "v": [1, 2, 3]}))
@@ -382,17 +468,45 @@ class RealManifestTests(unittest.TestCase):
 class PromptTests(unittest.TestCase):
     """The prompts reach Gemini with the right content; the client is a stand-in."""
 
-    def translator(self):
+    def translator(self, response_text=None):
         calls = []
 
         def generate_content(**kwargs):
             calls.append(kwargs)
-            return SimpleNamespace(text=json.dumps({"python_code": "outputs = {}", "notes": ""}))
+            text = response_text if response_text is not None else json.dumps({"python_code": "outputs = {}", "notes": ""})
+            return SimpleNamespace(text=text)
 
         translator = GeminiSASTranslator.__new__(GeminiSASTranslator)
         translator.client = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
         translator.model_name = "test-model"
         return translator, calls
+
+    def test_structured_translation_preserves_source_line_endings_and_string_escapes(self):
+        body = "label = " + repr("a\nb\rc") + "\noutputs = {}\n"
+        for source, valid in ((body, True), (body.replace("\n", "\r\n"), True),
+                              (body.replace("\n", r"\n"), False), (body.replace("\n", r"\r" + "\n"), False),
+                              (body.replace("\n", r"\r\n"), False),
+                              ("```python\n" + body + "```", False)):
+            with self.subTest(source=source):
+                translator, calls = self.translator(json.dumps({"python_code": source}))
+                decoded = translator.translate_step(data_step("s"), {}, {})
+                self.assertEqual(decoded, source)
+                self.assertEqual(calls[0]["config"].response_mime_type, "application/json")
+                if valid:
+                    self.assertIsNone(_code_problem(decoded))
+                    scope = {}
+                    exec(compile(decoded, "synthetic candidate", "exec"), scope)
+                    self.assertEqual(scope["label"], "a\nb\rc")
+                else:
+                    self.assertIn("generated code is not valid Python", _code_problem(decoded))
+
+        unrelated = "label = " + repr(r"\n") + r" \z"
+        self.assertNotIn("literal newline escape", _code_problem(unrelated))
+
+        fenced_json = "```json\n" + json.dumps({"python_code": body}) + "\n```"
+        translator, _ = self.translator(fenced_json)
+        with self.assertRaises(ValidationError):
+            translator.translate_step(data_step("s"), {}, {})
 
     def test_step_prompt_has_contract_plugins_and_step_details(self):
         translator, calls = self.translator()
@@ -407,13 +521,63 @@ class PromptTests(unittest.TestCase):
         self.assertIn("new_macro_vars", system)
         self.assertIn("ignore case", system)
         self.assertIn("COL1", system)
-        self.assertIn("HAI_1-HAI_6", system)
+        self.assertIn("expand_name_list(text, df.columns) once", system)
+        self.assertIn("SAS ranges", system)
         self.assertIn("WORK.A", user)
         self.assertIn("WORK.B", user)
         self.assertIn('"year": "2025"', user)
         self.assertIn("['n']", user)
         self.assertIn("double(df)", user)
         self.assertIn("%double(a);", user)
+
+    def test_producer_contracts_reach_initial_and_corrective_generation(self):
+        translator, calls = self.translator()
+        for feedback in (None, "Preserve the original output contract"):
+            translator.translate_step(data_step("s"), {}, {}, feedback=feedback)
+            translator.translate_macro_definition(macro_step(), "double", feedback=feedback)
+            step, macro = (call["config"].system_instruction for call in calls[-2:])
+            self.assertIn("Named SAS ARRAY members are dataset variables", step)
+            for instruction in (step, macro):
+                self.assertIn("project_output_columns(frame: pd.DataFrame, names: Sequence[str]) -> pd.DataFrame",
+                              instruction)
+                self.assertIn("result = project_output_columns(df, keep_cols)", instruction)
+                self.assertIn("retains its thresholds for every observation", instruction)
+                self.assertIn("one median per observed nonmissing group", instruction)
+                self.assertIn(r"\n, \r, or \r\n text", instruction)
+                self.assertIn("Changing on='cluster' to left_on='cluster' leaves the row key mismatch.", instruction)
+                self.assertIn("list is a minimum for sorting, never a projection", instruction)
+                self.assertIn("later SAS input supplies the matched value even when it is", instruction)
+                self.assertIn("without a Cartesian product", instruction)
+                self.assertIn("`.loc[rows, column_names]` require exact names", instruction)
+                self.assertIn("an ungrouped aggregate only needs its measure columns", instruction)
+            self.assertIn("&group selects the caller's existing column", macro)
+            self.assertIn("sas_procs.transpose_id(grouped, var, id_col, prefix)", macro)
+
+    def test_array_output_context_comes_from_the_summary_score_sas_source(self):
+        translator, calls = self.translator()
+        plan = build_step_plan(ROOT / "manifests/program2.json")
+        step = next(step for step in plan if step["id"] == "data_work_summary_score")
+        translator.translate_step(step, {}, {})
+        context = next(line for line in calls[0]["contents"].splitlines()
+                       if line.startswith("Retained SAS ARRAY members"))
+        self.assertEqual(json.loads(context.split(": ", 1)[1]), [
+            "std_weight_PatientExperience", "std_weight_Readmission", "std_weight_Mortality",
+            "std_weight_safety", "std_weight_Process", "weight_PatientExperience",
+            "weight_Outcomes_Readmission", "weight_Outcomes_Mortality", "weight_Outcomes_Safety", "weight_Process",
+            "Std_PatientExp_score", "Std_Outcomes_Readmission_score", "Std_Outcomes_Mortality_score",
+            "Std_Outcomes_Safety_score", "Std_Process_score",
+        ])
+
+    def test_array_output_context_omits_dropped_and_temporary_members(self):
+        translator, calls = self.translator()
+        step = data_step("generic_output")
+        step["sas_code"] = ("data example(drop=WORK1-WORK2); set source; "
+                            "array computed(3) Result work1 work2; array items(5) _temporary_; run;")
+        translator.translate_step(step, {}, {})
+        self.assertIn('Python scalars): ["Result"]', calls[-1]["contents"])
+        step["sas_code"] = step["sas_code"].replace(" run;", " keep work1; run;")
+        translator.translate_step(step, {}, {})
+        self.assertNotIn("Retained SAS ARRAY members", calls[-1]["contents"])
 
     def test_macro_definition_prompt_names_the_function_and_plugins(self):
         translator, calls = self.translator()

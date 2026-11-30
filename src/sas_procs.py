@@ -10,6 +10,7 @@ NotImplementedError, so a translation cannot silently behave differently from SA
 
   - percentile, univariate_percentiles: PROC UNIVARIATE ... OUTPUT PCTLPTS=
     (the default percentile definition, PCTLDEF=5)
+  - transpose_id: one unlabelled VAR, one ID, PREFIX=, no BY
   - fastclus: PROC FASTCLUS, as %kmeans in Star_Macros.sas uses it
 
 Checked against the SAS outputs by tests/test_sas_procs.py.
@@ -18,6 +19,7 @@ Checked against the SAS outputs by tests/test_sas_procs.py.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 import numpy as np
 import pandas as pd
@@ -51,6 +53,43 @@ def univariate_percentiles(data: pd.DataFrame, var: str, pctlpts, pctlpre: str =
     pctlpts=range(20, 101, 20) gives the columns P20, P40, P60, P80 and P100.
     """
     return pd.DataFrame([{f"{pctlpre}{pct}": percentile(data[var], pct) for pct in pctlpts}])
+
+
+def transpose_id(data: pd.DataFrame, var: str, id_col: str, prefix: str) -> pd.DataFrame:
+    """Transpose a single unlabelled VAR across unique IDs in input order (no BY).
+
+    Accept character IDs or whole group numbers whose prefixed names already fit
+    SAS V7 naming rules. Apply any explicit ID format before calling this helper.
+    """
+    names = []
+    positions = []
+    seen = {"_NAME_"}
+    for position, value in enumerate(data[id_col]):
+        if pd.isna(value):
+            continue
+        if isinstance(value, str):
+            label = value.strip()
+            if not label:
+                continue
+        elif pd.api.types.is_integer(value):
+            label = str(value)
+        elif pd.api.types.is_float(value) and value.is_integer():
+            label = str(int(value))
+        else:
+            raise NotImplementedError("Supply a formatted ID for this PROC TRANSPOSE value.")
+        name = prefix + label
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,31}", name):
+            raise NotImplementedError(f"Unsupported formatted PROC TRANSPOSE column name: {name!r}")
+        if name.upper() in seen:
+            raise ValueError(f"Duplicate PROC TRANSPOSE output column: {name!r}")
+        seen.add(name.upper())
+        names.append(name)
+        positions.append(position)
+
+    values = data[var]
+    wide = values.iloc[positions].set_axis(names).to_frame().T.reset_index(drop=True)
+    wide.insert(0, "_NAME_", values.name)
+    return wide
 
 
 @dataclass
@@ -99,7 +138,9 @@ def fastclus(data: pd.DataFrame, var: str, seed: pd.DataFrame, *, maxc: int, max
       - a row exactly as far from two centers, which goes to the lower-numbered one
     """
     if not isinstance(var, str):
-        raise NotImplementedError("Only one VAR is supported.")
+        raise NotImplementedError(f"VAR must be one column name (str), got {type(var).__name__}.")
+    if not isinstance(data, pd.DataFrame) or not isinstance(seed, pd.DataFrame):
+        raise TypeError("DATA and SEED must both be DataFrames containing the VAR column.")
     if converge != 0:
         raise NotImplementedError(f"Only CONVERGE=0 is supported, got {converge!r}.")
     if not isinstance(maxiter, (int, np.integer)) or maxiter < 1:
@@ -152,3 +193,29 @@ def fastclus(data: pd.DataFrame, var: str, seed: pd.DataFrame, *, maxc: int, max
         out=out,
         converged=bool(converged),
     )
+
+
+def rank_fastclus_rows(result: FastclusResult, var: str, *, absolute_cluster: bool) -> pd.DataFrame:
+    """Rank ODS centers by VAR and outer match-merge with the FASTCLUS OUT= rows.
+
+    Returns provider-level rows, including unmatched centers when present. CLUSTER
+    repeats for providers assigned to the same center. Use these rows directly.
+    A unique center lookup must come from result.cluster_centers instead.
+    Use absolute_cluster=True only when the SAS DATA step takes ABS before MERGE.
+    The SAS caller still sorts and selects the published output columns.
+    """
+    centers, rows = result.cluster_centers, pd.DataFrame(result.out)
+    for frame, key in ((centers, "Cluster"), (rows, "CLUSTER")):
+        matches = [column for column in frame.columns if isinstance(column, str) and column.upper() == "CLUSTER"]
+        if matches != [key]:
+            raise ValueError(f"FASTCLUS rank merge requires the sole key {key!r}, got {matches!r}.")
+    if var.upper() == "CLUSTER" or list(centers.columns).count(var) != 1:
+        raise ValueError("Rank FASTCLUS centers by their unique analysis column.")
+    if any(isinstance(column, str) and column.upper() == "STAR" for column in rows.columns):
+        raise ValueError("FASTCLUS OUT rows already contain a STAR column.")
+    ranked = centers.sort_values(var, kind="stable")
+    lookup = ranked.loc[:, ["Cluster"]].set_axis(["CLUSTER"], axis="columns")
+    lookup = lookup.assign(star=np.arange(1, len(lookup) + 1))
+    if absolute_cluster:
+        rows = rows.assign(CLUSTER=rows["CLUSTER"].abs())
+    return rows.merge(lookup, on="CLUSTER", how="outer", validate="many_to_one")

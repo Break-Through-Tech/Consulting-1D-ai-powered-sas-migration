@@ -5,7 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 
-from src import validation_report
+from src import data_io, validation_report
+from src.validation_repair import comparison_summary
 from src.validation_docker import DockerExecutionError, DockerValidator
 from src.run_program import PROGRAM_OUTPUTS
 from src.step_runner import _start_execution
@@ -97,9 +98,18 @@ class StepDockerValidator(DockerValidator):
             passed = (not counts["failed"] and not counts["blocked"]
                       and all(o["status"] == "PASS" for o in outputs.values()))
             status = "PASS" if passed else "FAIL"
+            summaries = {}
+            if (self.program == 2 and not counts["failed"] and not counts["blocked"]
+                    and all(entry["status"] in {"PASS", "FAIL"} for entry in outputs.values())):
+                for name, entry in outputs.items():
+                    if entry["status"] == "FAIL":
+                        actual = validation_report._read_csv(paths[name], entry["key"])
+                        summaries[name] = comparison_summary(entry, actual, data_io.load_sas_output(name))
             history.record({"type": "run_finished", "execution_id": execution, "status": status,
+                            "comparison_failures": summaries,
                             "step_statuses": {s["id"]: s["status"] for s in steps}, "outputs": outputs})
-            return {"steps": steps, "counts": counts, "execution_id": execution, "status": status}
+            return {"steps": steps, "counts": counts, "execution_id": execution, "status": status,
+                    "comparison_failures": summaries}
         except (Exception, KeyboardInterrupt) as error:
             invocation = self.invocation_diagnostics
             classification = ("interrupted" if isinstance(error, KeyboardInterrupt) else
