@@ -59,4 +59,9 @@ def run_program1(code, data):
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (Exception, KeyboardInterrupt, SystemExit) as error:
+        # The launcher keeps only a bounded, allowlisted classification from stderr.
+        print(f"issue43-worker-error:{type(error).__name__}", file=sys.stderr, flush=True)
+        raise

@@ -13,11 +13,28 @@ import httpx
 from google import genai
 
 from src import data_io, measure_steps, migration_results
-from src.program1_docker import DockerValidator
+from src.validation_docker import DockerExecutionError, DockerValidator
 from src.run_program import PROGRAM_OUTPUTS, ROOT
 from src.step_docker import StepDockerValidator
 from src.translation_history import CandidateHistory
 from src.verify_step_measurement import verify
+
+
+class WorkerStagingTests(unittest.TestCase):
+    def test_both_launcher_paths_stage_the_same_entry_script(self):
+        source = (ROOT / "docker" / "step_worker.py").read_bytes()
+        for cls, backend, check in (
+            (DockerValidator, "program1_integration", "--check"),
+            (StepDockerValidator, "step_worker", "--check-steps"),
+        ):
+            with self.subTest(backend=backend), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                validator = cls.__new__(cls)
+                validator._stage_worker(root)
+                self.assertEqual(validator.check, check)
+                self.assertEqual((root / "worker.py").read_bytes(), source)
+                self.assertEqual((root / "src" / f"{backend}.py").read_bytes(),
+                                 (ROOT / "src" / f"{backend}.py").read_bytes())
 
 
 class StepMeasurementTests(unittest.TestCase):
@@ -233,6 +250,27 @@ class StepMeasurementTests(unittest.TestCase):
                          ("call_report", False, 1))
         self.assertEqual(sum(self.posts.values()), 32)
         self.assertEqual(len(list(self.run_dir.glob("executions/*/validation.json"))), 1)
+        failed, = self.run_dir.glob("executions/*/execution_failure.json")
+        self.assertEqual(json.loads(failed.read_bytes())["classification"], "interrupted")
+
+    def test_docker_failure_records_error_without_spending_another_request(self):
+        worker = self.fake_worker
+        self.failures = 1
+
+        def fail_after_repair(root, *args):
+            if self.posts["call_report"] == 2:
+                raise DockerExecutionError("attach_exit", "container_attach")
+            return worker(root, *args)
+
+        self.fake_worker = fail_after_repair
+        with self.assertRaisesRegex(DockerExecutionError, "attach_exit"):
+            self.collect(2)
+        measurement = json.loads((self.run_dir / "measurement.json").read_bytes())
+        self.assertEqual(measurement["status"], "ERROR")
+        self.assertEqual(sum(self.posts.values()), 32)
+        self.assertEqual(len(list(self.run_dir.glob("executions/*/validation.json"))), 1)
+        failed, = self.run_dir.glob("executions/*/execution_failure.json")
+        self.assertEqual(json.loads(failed.read_bytes())["classification"], "attach_exit")
 
     def test_declined_feedback_or_replacement(self):
         for prefix, calls in (("Send this feedback", 1), ("Run replacement", 2)):

@@ -3,9 +3,10 @@ import json
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from src import validation_report
-from src.program1_docker import DockerValidator
+from src.validation_docker import DockerExecutionError, DockerValidator
 from src.run_program import PROGRAM_OUTPUTS
 from src.step_runner import _start_execution
 from src.step_worker import read_input
@@ -27,6 +28,11 @@ class StepDockerValidator(DockerValidator):
         execution, candidates = _start_execution(plan, saved, history)
         directory = self.run_dir / "executions" / execution
         directory.mkdir(parents=True)
+        started = monotonic()
+        self.invocation_diagnostics = {}
+        stage = "stage_inputs"
+        response_bytes = None
+        partial = {}
         try:
             with TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -46,16 +52,34 @@ class StepDockerValidator(DockerValidator):
                     inputs.append((name, dtypes))
                 write_json_atomic(root / "job.json", {"plan": plan, "inputs": inputs,
                                   "macro_vars": macro_vars, "outputs": self.outputs})
-                payload = json.loads(self._invoke(root, "--steps"))
-            steps, tables = payload["steps"], payload["tables"]
-            if ([(s["id"], s["kind"]) for s in steps] != [(s["id"], s["kind"]) for s in plan]
-                    or not isinstance(tables, dict) or not tables.keys() <= set(self.outputs)):
-                raise ValueError("Unexpected worker steps or output tables")
+                stage = "docker_execution"
+                response = self._invoke(root, "--steps")
+                response_bytes = len(response)
+                stage = "decode_worker_output"
+                if not response.strip():
+                    raise DockerExecutionError("missing_output", stage)
+                try:
+                    payload = json.loads(response)
+                except (json.JSONDecodeError, UnicodeError):
+                    raise DockerExecutionError("malformed_output", stage) from None
+            stage = "validate_worker_output"
+            steps = payload.get("steps") if isinstance(payload, dict) else None
+            tables = payload.get("tables") if isinstance(payload, dict) else None
+            partial = {"step_records": len(steps) if isinstance(steps, list) else None,
+                       "known_outputs": sorted(set(self.outputs) & tables.keys()) if isinstance(tables, dict) else []}
+            if (not isinstance(steps, list) or not isinstance(tables, dict)
+                    or not tables.keys() <= set(self.outputs)
+                    or any(not isinstance(text, str) for text in tables.values())
+                    or any(not isinstance(entry, dict) for entry in steps)
+                    or [(s.get("id"), s.get("kind")) for s in steps] != [(s["id"], s["kind"]) for s in plan]):
+                raise DockerExecutionError("invalid_worker_payload", stage)
             for step, entry in zip(plan, steps):
                 allowed = {"skipped"} if step["action"] == "skip" else {"ok", "failed", "blocked"}
-                if (entry["status"] not in allowed or
-                        entry["status"] == "failed" and not isinstance(entry["error"], str)):
-                    raise ValueError("Invalid worker step outcome")
+                status = entry.get("status")
+                if (not isinstance(status, str) or status not in allowed
+                        or (status == "failed" and not isinstance(entry.get("error"), str))):
+                    raise DockerExecutionError("invalid_worker_payload", stage)
+            stage = "persist_and_compare"
             for entry in steps:
                 if entry["id"] in candidates:
                     history.record({"type": "outcome", "execution_id": execution,
@@ -77,6 +101,24 @@ class StepDockerValidator(DockerValidator):
                             "step_statuses": {s["id"]: s["status"] for s in steps}, "outputs": outputs})
             return {"steps": steps, "counts": counts, "execution_id": execution, "status": status}
         except (Exception, KeyboardInterrupt) as error:
+            invocation = self.invocation_diagnostics
+            classification = ("interrupted" if isinstance(error, KeyboardInterrupt) else
+                              error.classification if isinstance(error, DockerExecutionError) else
+                              "host_snapshot_error")
+            diagnostics = {
+                "execution_id": execution, "classification": classification,
+                "stage": invocation.get("stage", stage) if stage == "docker_execution" else stage,
+                "error_type": type(error).__name__, "elapsed_seconds": round(monotonic() - started, 6),
+                "response_bytes": (response_bytes if response_bytes is not None
+                                   else invocation.get("stdout", {}).get("observed_bytes")),
+                "partial_output": partial, "docker": invocation,
+            }
+            try:
+                write_json_atomic(directory / "execution_failure.json", diagnostics)
+                persisted = True
+            except OSError:
+                persisted = False
             history.record({"type": "execution_error", "execution_id": execution,
-                            "error": {"type": type(error).__name__}})
+                            "error": {"type": type(error).__name__, "classification": classification},
+                            "diagnostics_saved": persisted})
             raise

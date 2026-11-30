@@ -10,7 +10,7 @@ from google.genai import types
 
 from src import translator
 from src.pipeline_retry import RequestNotDispatched
-from src.program1_docker import DockerValidator
+from src.validation_docker import DockerValidator
 from src.program1_integration import run_program1_with_feedback
 from src.translation_history import LocalJSONHistoryStore, write_json_atomic
 
