@@ -2,15 +2,30 @@
 
 Read [demo/results.json](../demo/results.json) for the Issue #44 charts. The file uses schema version 1. Each entry in `runs` is one observation. Use its `source` and `time_scope` to choose comparable runs.
 
-The tested setup for live measurements is Windows PowerShell with Ubuntu WSL and Docker. Reading the JSON and building charts requires neither Docker nor a Gemini API key. The file contains three live observations and two offline comparisons.
+The demo file contains saved live observations and offline benchmarks. Reading it requires neither Docker nor a Gemini API key. Live measurements were tested using Windows PowerShell, Ubuntu WSL, and Docker.
 
-| Live run | First-try steps | Repairs | SAS validation |
-| --- | ---: | ---: | --- |
-| Program 0 | 33/33 | 0 | Two passed. `LESS100_MEASURE` failed because the empty table's two columns were reversed. |
-| Program 1 | 6/6 | 0 | All five passed. |
-| Program 2 | 13/23 known, eight unknown | 16 | The run ended in `FAIL` after runtime errors, including list arguments to the single-column `fastclus` helper. Both SAS outputs were `NOT_CHECKED`. |
+## Verification
 
-The reviewed Gemini fixture and handwritten baseline each passed all ten SAS checks. Their saved replay times were 1.671 and 0.320 seconds, respectively, with zero API cost. Use those two rows to compare local execution and validation times. Live times also include generation and Docker staging, with human review time excluded.
+| Check | Result |
+| --- | --- |
+| Latest local full suite | 729 discovered, 727 passed, 2 skipped, zero failures or errors |
+| Docker-dependent tests | All seven passed within the full-suite run |
+| Reviewed SAS comparisons | Program 0: 3/3 PASS. Program 2: 2/2 PASS. Full chain: 10/10 PASS. |
+| Program 1 | Existing behavior preserved |
+
+Both skips require the unavailable historical pipeline run at `output/chain_runs/20261120T224507Z_6ed62743`.
+
+## Final controlled Program 2 evaluation
+
+The final controlled evaluation accepted **3/5 Program 2 runs (60%)**. Each accepted run completed all 31 steps and independently passed both `STAR_2025JUL` and `NATIONAL_AVERAGE_2025JUL`.
+
+| Slots | Outcome |
+| --- | --- |
+| 1, 2 and 5 | PASS |
+| 3 | REVIEW_REQUIRED |
+| 4 | FAIL |
+
+All five attempts count in the denominator. They used one frozen configuration. The manifest, Docker proof and per-slot evidence are retained locally.
 
 ## Chart fields
 
@@ -33,20 +48,20 @@ Keep `historical_observations` separate from individual runs. The README documen
 
 ### 1. Prerequisites
 
-The tested setup uses Windows PowerShell with Python 3.11, the project dependencies and google-genai 3.6.1. The Windows launcher specifically calls `wsl.exe -d Ubuntu`. That distribution needs access to a local Linux Docker engine at `/var/run/docker.sock` and the Windows temporary directory.
+The Windows measurement commands use Python 3.11, the project dependencies and Ubuntu WSL. The Ubuntu distribution needs access to the Windows temporary directory and the Docker socket at `/var/run/docker.sock`.
 
-Build the validator from the repository root **in Ubuntu WSL**:
+Use the installed validator image. If it is missing, build it from the repository root in Ubuntu WSL.
 
 ```bash
 docker --host unix:///var/run/docker.sock build -t issue43-program1:local - < docker/validation.Dockerfile
 ```
 
-From the measurement worktree **in PowerShell**, run both suites with the installed image. Require zero failures and zero skips before using a key.
+Run the full suite from the worktree in PowerShell. Require a successful exit and review any skips before starting a measurement.
 
 ```powershell
 $env:ISSUE43_TEST_DOCKER = '1'
-python -B -m unittest -v tests.test_measure_program1 tests.test_measure_steps
-if ($LASTEXITCODE -ne 0) { throw 'Measurement tests failed' }
+python -B -m unittest discover -s tests -v
+if ($LASTEXITCODE -ne 0) { throw 'Full test suite failed' }
 ```
 
 ### 2. Running Program 1
@@ -90,16 +105,15 @@ An incomplete execution cannot inherit an earlier pass.
 
 ### 4. Evidence interpretation and limitations
 
-- The measured path runs approved Python in a disposable, non-root Docker container with networking disabled, read-only inputs and private scratch space. Docker failures stop the run. Candidate code shares a process with the worker and can read staged SAS references in Program 1. Review for hard-coded answers and verify saved CSVs independently when accepting a result.
+- The measured path runs approved Python in an isolated Docker container as a non-root user, with no external network, a read-only root filesystem and input mount, and bounded temporary storage. After successful container creation, the launcher calls `docker rm -f` in a `finally` block, including on validation errors. Docker failures stop the run. Candidate code shares a process with the worker and can read staged SAS references in Program 1. Review for hard-coded answers and verify saved CSVs independently when accepting a result.
 - The parent checkpoints each request before dispatch. A reserved slot has unknown dispatch outcome. A completed slot means the SDK returned a response. Missing usage is null. A hard interruption can leave an INCOMPLETE checkpoint and partial history. Finalized exports keep the last completed validation alongside the terminal run status and attempted repairs.
-- Live run `db1be915acf34d03b990daac6f6898ae` used `gemini-3.5-flash-lite` with repairs enabled. Active time was 9.46 seconds and human review took 263.57 seconds. Local evidence records 2,952 input and 999 output tokens. The supplied Standard paid-tier equivalent is approximately $0.003383. Actual billing is unverified, so the consolidated file keeps `cost_usd` null.
-- The translator source hash identifies the prompt version. The saved live runs use the same model. Controlled comparisons of model, prompt, column context, repair-loop or FASTCLUS settings require additional runs.
+- The translator source hash identifies the prompt version. Use the configuration and time scope to compare observations. Token usage does not establish billed cost.
 
 ### 5. Collecting Programs 0 and 2
 
-Use the measured entry point below for isolated execution with the repair history introduced in [PR #103](https://github.com/Break-Through-Tech/Consulting-1D-ai-powered-sas-migration/pull/103). The ordinary step runner executes reviewed code on the host.
+Use the measured entry point for isolated execution. The ordinary step runner executes reviewed code on the host.
 
-After the offline tests pass and the request budget is approved, run the following from a dedicated PowerShell session. Program 0 uses the original input. Program 2 starts from the six SAS-produced upstream tables so it can be evaluated independently. Its two target SAS references stay on the host, as do Program 0's three references.
+After reviewing the test results and approving the request budget, run the following from a dedicated PowerShell session. Program 0 uses the original input. Program 2 starts from the six SAS-produced upstream tables so it can be evaluated independently. Its two target SAS references stay on the host, as do Program 0's three references.
 
 ```powershell
 $env:PYTHON_DOTENV_DISABLED = '1'
@@ -121,17 +135,17 @@ function Invoke-StepMeasurement($program, $directory) {
 Invoke-StepMeasurement 0 $p0
 ```
 
-Each run requires a fresh directory. The model receives step SAS, manifest notes, dataset names, macro variables and function signatures. A repair can also send source and error text containing input values. Read the displayed feedback before approving transmission. Review each executable candidate separately.
+Each run requires a fresh directory. Gemini receives the SAS step and its translation context, including relevant dataset names, macro arguments and available column metadata. Target reference rows stay on the host. Runtime feedback can include generated source and error text containing input values. Review it before approving transmission, then review candidates separately before approving execution.
 
-The hard ceiling is 50 generation POSTs per invocation, including transport retries (100 across these two invocations). A clean first pass takes 33 for Program 0 or 31 for Program 2. Syntax and runtime fixes share a three-candidate limit per step. SDK retries, redirects and automatic continuation are disabled. An incomplete response stops the run.
+The measurement runner rejects provably invalid generated operations before execution review, including supported checks for FASTCLUS center keys, projection-helper inputs and NumPy operations. Runtime contract checks use the SAS schema to identify problems such as missing SORT or MERGE keys, missing KEEP columns and invalid subsetting outputs. The runner selects a repair target when evidence identifies the responsible step or linked macro. Ambiguous cases require the reviewer to select a target or stop the run. After approval, the plan replays from its original inputs with unchanged candidates for unaffected steps.
 
-`--min-interval SECONDS` defaults to 5 seconds between generation POST starts, including failed requests, retries and repairs. This paces one invocation at 12 requests per minute, below the project's 15 RPM limit. Use a longer interval if the project needs more headroom. Traffic from other clients and the project's token and daily limits can still cause HTTP 429. Free-tier content is eligible for product improvement. Standard paid pricing for `gemini-3.5-flash-lite` is $0.30 per million input tokens and $2.50 per million output tokens including thinking. Actual charges depend on tokens and billing tier. [Pricing](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.5-flash-lite) · [Rate limits](https://ai.google.dev/gemini-api/docs/rate-limits)
+For measured Program 2 runs, a completed execution also has to pass both SAS comparisons. A failed comparison can trigger a reviewed repair when the responsible producer is demonstrated or identified by the reviewer from the affected dependency chain. Feedback uses structural diagnostics and omits reference cell values and provider IDs. The host compares both outputs again after replay. See [retry rules](validation_report.md#when-a-failure-triggers-a-retry).
 
-The authenticated parent verifies and stages approved code. The container gets a read-only copy of the required inputs, private scratch space, and no external network. The host checks returned CSVs against its own SAS references. Generated code shares the step runner's Python process inside the container and can affect its reported step outcomes. Review candidates for hard-coded answers or interference with the runner.
+The limit is 50 generation POSTs per invocation, including transport retries. Each step has three candidate slots shared by initial generation and repairs. The minimum pacing is five seconds between POST starts. Rejected candidates remain in history and use their allotted slots. SDK retries, redirects and automatic continuation are disabled. An incomplete response stops the run.
 
 ### 6. Inspect each run offline
 
-In the same PowerShell session, check Program 0's request ledger, history and saved CSVs against SAS. A failed validation is a measured result. A run stopped before terminal validation retains its partial evidence for inspection.
+In the same PowerShell session, check Program 0's request ledger, history and saved CSVs against SAS. A failed validation is a measured result. A run stopped before terminal validation retains its partial evidence for inspection. The verifier checks that execution-triggered repairs trace to the original snapshot. A retry can name a rejected intermediate candidate when its recorded rejection and preceding repair link establish the ancestry.
 
 ```powershell
 python -B -m src.verify_step_measurement 0 "$p0"

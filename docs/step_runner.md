@@ -17,7 +17,7 @@ python -m src.run_program 0 --code-dir output/program0_generated_code --reviewed
 3. **Run.** `run_steps_report` runs the saved files in order and returns what happened to every step. It never calls Gemini, so a second run costs nothing.
 4. **Check.** `src/run_program.py` passes the tables to `validation_report` and prints the result. Exit code 0 means every step ran and every output of that program matches SAS.
 
-The free Gemini tier allows 15 requests a minute. `--min-interval 5` keeps a full run (about 33 requests) under that, and takes about 3 minutes.
+`--min-interval 5` sets the minimum time between generation requests. The [measurement path](migration_results.md#5-collecting-programs-0-and-2) also enforces a request budget.
 
 ### Optional runtime repair
 
@@ -36,8 +36,7 @@ working files and the plan runs again from its original inputs. Blocked steps
 reuse their code after their dependencies recover. Missing input tables and
 runner setup errors are recorded as blocked. Each step has at most two
 fix requests after initial generation, including syntax fixes already in its
-history. Transient request retries are counted separately. SAS mismatches
-alone do not trigger repair.
+history. Transient request retries are counted separately. This host command repairs runtime failures. [Measured Program 2 runs](migration_results.md#5-collecting-programs-0-and-2) can also repair specific SAS comparison failures after review.
 
 For older reviewed files or fixtures with no history, repair starts a working
 copy under `output/step_repairs/` and prints its path. First-generation success
@@ -55,8 +54,9 @@ Each step's code runs in a fresh scope with:
 | `datasets` | The step's input datasets, as copies, keyed by the names in the manifest (`'WORK.ALL_DATA_2025JUL'`). Key lookups ignore case. |
 | `macro_vars` | SAS macro variables as strings (`macro_vars['measure_in']`). |
 | `pd`, `np`, `List` | pandas, numpy and typing's `List`. |
-| `sas_procs` | `fastclus` and `univariate_percentiles`, the hand-written versions of PROC FASTCLUS and PROC UNIVARIATE (#68). Nothing else. |
+| `sas_procs` | `fastclus` and `univariate_percentiles` implement the supported PROC FASTCLUS and PROC UNIVARIATE options. `transpose_id(data, var, id_col, prefix)` transposes one unlabelled VAR with one ID and no BY, retaining missing VAR values and using formatted IDs in input order. |
 | `expand_name_list(text, columns)` | Splits a SAS name list, expands ranges (`HAI_1-HAI_6`) and spells each name as the dataset's column is spelled. |
+| `project_output_columns(frame: pd.DataFrame, names: Sequence[str]) -> pd.DataFrame` | Returns a projected DataFrame in the requested SAS order and spelling. Pass the source frame first and the requested names second. Missing or ambiguous source columns raise errors. Use the returned frame directly. |
 | macro functions | One Python function for each macro already defined (`keep_hos`, `report`, `kmeans`, ...). |
 
 A step must assign:
@@ -69,7 +69,7 @@ A macro definition step must define one function named after the macro. A macro 
 ## SAS ignores case, pandas does not
 
 - **Dataset names** ignore case (`SasNames`). `WORK.ALL_DATA_2025Jul` finds `WORK.ALL_DATA_2025JUL`.
-- **Column names** ignore case when exactly one column matches (`SasFrame`): `df['measure_Name']` finds `measure_name`. This works for a single name, a list (`df[['A', 'B']]`), `sort_values(by=)`, `drop(columns=)`, `groupby(by)`, `dropna(subset=)`, `drop_duplicates(subset=)` and `merge(on=, left_on=, right_on=)`. In a merge, the right frame's column takes the left frame's spelling, as in SAS.
+- **Column names** ignore case when exactly one column matches (`SasFrame`): `df['measure_Name']` finds `measure_name`. This works for a single name, a list (`df[['A', 'B']]`), `sort_values(by=)`, `drop(columns=)`, mapping keys in `rename(columns=)`, `groupby(by)`, `dropna(subset=)`, `drop_duplicates(subset=)` and `merge(on=, left_on=, right_on=)`. In a merge, the right frame's column takes the left frame's spelling, as in SAS.
 - **Not covered:** `'x' in df.columns` (so name lists go through `expand_name_list(text, df.columns)`, which returns the real spelling), `pd.merge(a, b, on=)` as a function, and the column picked after a groupby (`df.groupby('g')['V']`).
 
 ## Results of a run
@@ -94,24 +94,10 @@ It also returns `counts`, every `datasets` produced and every `macro_vars` resol
 
 Both sets share `_generate_code`, which makes the request. The Program 1 methods were not changed for Programs 0 and 2.
 
-**Where to put a new rule:** if Gemini keeps getting one thing wrong in a step, add one sentence to the right prompt constant in `src/translator.py`: `SAS_BEHAVIOUR_PROMPT` (how SAS behaves), `SAS_CONVENTIONS_PROMPT` (names and shapes), `SAS_PROCS_PROMPT` (the `sas_procs` helpers), `STEP_PROMPT` or `MACRO_DEFINITION_PROMPT`. Then generate again and check with `python -m src.run_program`.
+The prompt constants in `src/translator.py` cover SAS semantics, naming and output shape, helper contracts, steps and macro definitions. Both step translation methods accept `feedback=` for a corrective request. Regenerate `manifests/*.json` with the parser when the SAS changes.
 
-## Prompts
+## Reviewed fixtures and full-chain replay
 
-The rules live in `src/translator.py`, in `STEP_PROMPT`, `MACRO_DEFINITION_PROMPT` and the shared `SAS_BEHAVIOUR_PROMPT`, `SAS_CONVENTIONS_PROMPT` and `SAS_PROCS_PROMPT`. When a step goes wrong, add the rule there. Do not edit `manifests/*.json` by hand: the parser writes them, and a test checks they are up to date.
+The checked-in Program 0 and 2 fixtures support offline execution and SAS comparison. A standalone `run_program 2` uses SAS-produced upstream inputs. `python -m src.run_pipeline --reviewed` executes all three reviewed code directories and passes the generated upstream outputs to Program 2. Review those files before running the command on the host.
 
-Both translation methods accept `feedback=` for syntax and runtime failures.
-
-## What was learned from real runs (#61, #82)
-
-Ten generate, read, run passes on `gemini-3.5-flash-lite`:
-
-- Most failures were ordinary, not wrong SAS logic: a column under another case, a name list expanded wrongly, a table with the wrong shape, a function that does not exist.
-- **Gemini's output changes between runs.** Passes 7 to 9 each got 2 of 3 Program 0 outputs right, a different pair each time. Pass 10 got all 3. That run is saved as a test fixture (`tests/fixtures/program0_generated/`) and `tests/test_program0_generated_fixture.py` checks it with no Gemini call.
-- **Program 2 took 11 rounds.** The first run ran 6 of 31 steps. Hao asked for the failed steps again by hand, with the error, the validation result and notes from reading the SAS code, until both outputs matched SAS. That run is saved as a test fixture (`tests/fixtures/program2_generated/`, `tests/test_program2_generated_fixture.py`, PR #95). About half of the rounds were column-case errors, which `SasFrame` now covers for lists, `sort_values`, `drop`, `groupby` and `merge` (#93).
-- The runtime repair command automates re-asking failed steps. Assigning an output-only SAS mismatch to a particular step remains separate work.
-
-## Not done yet
-
-- **Program 2 from AI outputs.** `run_program 2` starts from the SAS outputs of Programs 0 and 1 and the measure lists and counts in `config/measure_groups.json` (`program2_inputs`, #72). Running it on the generated outputs of the earlier programs is part of the chain.
-- **Program 0, 1 and 2 chained on generated code** (#32).
+See the [verification results](migration_results.md#verification) and the [final controlled Program 2 evaluation](migration_results.md#final-controlled-program-2-evaluation).
