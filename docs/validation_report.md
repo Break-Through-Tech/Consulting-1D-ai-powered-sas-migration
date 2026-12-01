@@ -15,7 +15,7 @@ python -m src.validation_report output/data     # a folder of Python outputs sav
 
 - A folder must hold one file per output, named like `STAR_2025JUL.csv` and saved with `to_csv(index=False)`. Upper or lower case in file names does not matter, and other files are ignored.
 - A missing value must be an empty cell, which is what `to_csv` writes. A word such as `NA`, `None` or `nan` is kept as text, so it does not match a missing value in SAS.
-- Today the pipeline writes only Program 1's five tables into `output/data`. So the best result for that folder is `INCOMPLETE` (5 of 10 not checked), with exit code 1. That is expected. If one of the five differs, the result is `FAIL`.
+- A folder containing only Program 1's five outputs yields `INCOMPLETE` with exit code 1 when all five match, or `FAIL` if an output differs. For a full-chain run, pass its saved `data` directory.
 - The report is printed, and saved as `validation_report.json` and `validation_report.txt` in `output/validation_report/`. Each run replaces the files there. Use `--out FOLDER` to save somewhere else. Git ignores `output/validation_report/` but not a new folder next to it, so keep other report folders inside it, for example `--out output/validation_report/run_2`.
 - There is no option for the tolerance, on purpose. If an output fails, look at the rows.
 
@@ -28,6 +28,10 @@ The exit code says how the run ended.
 | 2 | The command could not finish, so do not read the report files: they can be left from an earlier run. Examples: the folder does not exist, the report cannot be saved, or the folder holds two files for one output (`STAR_2025JUL.csv` and `star_2025jul.csv`, which Linux allows). |
 
 Python itself also ends with 1 when it cannot start the command at all, for example when it is run from another folder (`No module named 'src'`) or a package is not installed. Then there is an error message, no `RESULT:` line and no report. So a script should read the report files only when the last line printed starts with `RESULT:`.
+
+## Verifying measured runs
+
+A Program 2 measurement passes only when all 31 required steps succeed and both target tables match SAS. The measurement verifier rebuilds the comparisons from the saved CSVs and checks the saved results, request ledger and execution history. A partial report for Program 2 marks the other eight tables `NOT_CHECKED`. See the [final controlled evaluation](migration_results.md#final-controlled-program-2-evaluation).
 
 ## What is compared
 
@@ -205,7 +209,7 @@ all(entry["status"] == "PASS" for entry in report["outputs"].values() if entry["
 
 ## When a failure triggers a retry
 
-This is the error threshold from #39 and #38. The tolerance is fixed, so there is no "small enough" difference: any `FAIL` is a real difference and is worth a repair. What decides a retry is whether a repair can fix it.
+The validator uses the tolerance from #39 and #38 to report output differences. Each program's repair loop determines whether to request new code.
 
 The Program 1 feedback loop (`run_program1_with_feedback` in `src/program1_integration.py`) already follows this rule:
 
@@ -227,10 +231,11 @@ uses the failed steps in the execution report. The ordinary reviewed replay is o
 
 | Result of an attempt | What happens |
 |---|---|
-| Every output of the program passes | Stop: `PASS`. |
-| A step is `failed` | Retry: ask again for that step, with its error as feedback. |
+| All required steps execute successfully and all target outputs pass | Finish with `PASS`. |
+| A step's generated code fails during execution (`failed`) | Request a replacement for that step with its runtime error as feedback, within the remaining attempt budget. |
+| A failing caller has a defective linked macro | In the [measurement CLI](migration_results.md#5-collecting-programs-0-and-2), a verified contract violation can select the macro, or the reviewer can select it when attribution is ambiguous. The request uses the macro's budget. After approval, replay the snapshot from the original inputs with the existing caller candidates. |
 | A step is `blocked` | Do not ask for it. It runs again once the step it waits on is fixed. |
-| An output differs after its steps ran successfully | Report the SAS validation failure. A numerical difference alone does not identify a step to repair. |
+| Steps execute successfully but produce incorrect values | Save every comparison. A measured Program 2 run can request a reviewed repair for a demonstrated contract violation or a producer identified by a reviewer from the affected output’s dependencies. Program 0 finishes with the comparison result. |
 | An output fails and its SAS table has repeated or blank keys | Do not retry for it, as in Program 1. |
 | The code is not approved in review | Stop. |
 | The attempt limit is reached | Stop with the last result. Same limit as Program 1. |

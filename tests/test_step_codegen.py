@@ -55,6 +55,17 @@ class SequenceTranslator(FakeTranslator):
         return self.replies.pop(0)
 
 
+class SyntaxRepairFeedbackTests(unittest.TestCase):
+    def test_syntax_repair_includes_invalid_source_and_preservation_instruction(self):
+        invalid = "for field in keys := ['weight']:\n    pass"
+        translator = SequenceTranslator([invalid, "outputs = {}"])
+        with tempfile.TemporaryDirectory() as folder:
+            generate_step_code(translator, [data_step("step")], Path(folder))
+        self.assertIsNone(translator.feedbacks[0])
+        self.assertIn("Rejected source line: for field in keys :=", translator.feedbacks[1])
+        self.assertIn("preserve SAS logic and output columns", translator.feedbacks[1])
+
+
 PLAN = [macro_step(), data_step(depends=["double_macro"])]
 CODE = {
     "double_macro": MACRO_CODE,
@@ -105,6 +116,14 @@ class GenerateTests(unittest.TestCase):
             generate_step_code(translator, PLAN, Path(directory) / "gen")
 
         self.assertEqual({"double": "double(df)"}, translator.asked[-1][3])
+
+    def test_macro_return_annotation_reaches_caller(self):
+        code = {**CODE, "double_macro": "def double(df) -> pd.DataFrame:\n    return df * 2"}
+        translator = FakeTranslator(code)
+        with tempfile.TemporaryDirectory() as directory:
+            generate_step_code(translator, PLAN, Path(directory) / "gen")
+
+        self.assertEqual({"double": "double(df) -> pd.DataFrame"}, translator.asked[-1][3])
 
     def test_skipped_steps_get_no_file(self):
         plan = [{**data_step("ctx", inputs=(), outputs=()), "action": "skip"}]

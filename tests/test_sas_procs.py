@@ -1,12 +1,33 @@
 """The SAS procedure plug-ins reproduce SAS, including through a translation of %kmeans."""
 
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
 
 from src import data_io, sas_procs
 from src.baseline import program2
+from src.step_runner import SasFrame, project_output_columns
+
+
+class TransposeIdTests(unittest.TestCase):
+    def test_one_row_in_input_order_including_missing_values(self):
+        means = pd.DataFrame({"group": [11., 7., 2., np.nan], "value": [9., np.nan, 6., 22.]},
+                             index=[50, 2, 18, 30])
+        actual = sas_procs.transpose_id(means, "value", "group", "Mean")
+        expected = pd.DataFrame({"_NAME_": ["value"], "Mean11": [9.], "Mean7": [np.nan], "Mean2": [6.]})
+        pd.testing.assert_frame_equal(actual, expected)
+
+    def test_formatted_character_ids_keep_their_spelling(self):
+        means = pd.DataFrame({"band": ["007", "   ", "A"], "score": [1., 2., 3.]})
+        actual = sas_procs.transpose_id(means, "score", "band", "v_")
+        self.assertEqual(actual.to_dict("records"), [{"_NAME_": "score", "v_007": 1., "v_A": 3.}])
+
+    def test_colliding_column_names_cannot_overwrite_values(self):
+        data = pd.DataFrame({"band": ["a", "A"], "score": [1., 2.]})
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            sas_procs.transpose_id(data, "score", "band", "v")
 
 
 def kmeans_as_translated(in_df, grp):
@@ -20,8 +41,8 @@ def kmeans_as_translated(in_df, grp):
     p = s1.iloc[0]
     score = summary_score2["summary_score"]
     s2 = summary_score2[["PROVIDER_ID", "summary_score"]].copy()
-    s2["grp"] = np.select([score <= p["P20"], score <= p["P40"], score <= p["P60"], score <= p["P80"]],
-                          [1, 2, 3, 4], 5)
+    s2["grp"] = np.select([score <= p["P20"], score <= p["P40"], score <= p["P60"], score <= p["P80"],
+                           score > p["P80"]], [1, 2, 3, 4, 5], default=np.nan)
 
     # proc means median; class grp; -> s33
     s33 = s2.groupby("grp", as_index=False)["summary_score"].median()
@@ -33,18 +54,80 @@ def kmeans_as_translated(in_df, grp):
     run2 = sas_procs.fastclus(summary_score2, "summary_score", seeds2,
                               maxc=5, maxiter=1000, converge=0, strict=1)
 
-    # proc sort data=Cluster_mean by summary_score; star=_n_;
-    cluster_sort = run2.cluster_centers.sort_values("summary_score").reset_index(drop=True)
-    cluster_sort["star"] = np.arange(1, len(cluster_sort) + 1)
-
-    # cluster=abs(cluster), merge by cluster, keep provider_ID Star &grp.
-    clusters2 = run2.out.assign(CLUSTER=run2.out["CLUSTER"].abs())
-    results = clusters2.merge(cluster_sort[["Cluster", "star"]], left_on="CLUSTER", right_on="Cluster")
-    return results.sort_values("PROVIDER_ID")[["PROVIDER_ID", "star", grp]]
+    # Rank by mean, apply ABS, and retain unmatched BY groups as in SAS.
+    results = sas_procs.rank_fastclus_rows(run2, "summary_score", absolute_cluster=True)
+    return results.sort_values("PROVIDER_ID", kind="stable", na_position="first")[["PROVIDER_ID", grp, "star"]]
 
 
 class TranslatedKmeansTests(unittest.TestCase):
     """With the plug-ins, a line-by-line translation of %kmeans gives SAS's stars."""
+
+    def test_retained_thresholds_seed_both_passes_on_filtered_indexes(self):
+        scores = [55., 7., 0., 3., 4., 0., 7., 0., 50., 5.]
+        data = SasFrame({"PROVIDER_ID": [f"{i:03}" for i in reversed(range(10))],
+                         "summary_score": scores, "peer": ["group A", None] * 5},
+                        index=range(11, 31, 2))
+        fastclus = sas_procs.fastclus
+        passes = []
+
+        def record_pass(frame, var, seed, **options):
+            result = fastclus(frame, var, seed, **options)
+            passes.append((seed.copy(), options, result))
+            if len(passes) == 1:
+                # Vary seed order to make the second pass's cluster numbers differ from stars.
+                result.cluster_centers = result.cluster_centers.iloc[::-1].copy()
+            return result
+
+        with patch.object(sas_procs, "fastclus", side_effect=record_pass):
+            result = kmeans_as_translated(data, "peer")
+        first, strict = passes
+        self.assertEqual(first[0]["grp"].tolist(), [1, 2, 3, 4, 5])
+        self.assertEqual(first[0]["summary_score"].tolist(), [0., 3., 4.5, 7., 52.5])
+        self.assertEqual(first[1], {"maxc": 5, "maxiter": 1000, "converge": 0})
+        self.assertEqual(strict[1], {**first[1], "strict": 1})
+        pd.testing.assert_frame_equal(strict[0], first[2].cluster_centers)
+        self.assertLess(strict[2].out["CLUSTER"].iloc[0], 0)
+        expected = pd.DataFrame(data[["PROVIDER_ID", "peer"]]).assign(star=[5, 4, 1, 2, 3, 1, 4, 1, 5, 3])
+        pd.testing.assert_frame_equal(pd.DataFrame(result).reset_index(drop=True),
+                                      expected.sort_values("PROVIDER_ID").reset_index(drop=True))
+
+    def test_row_key_survives_case_assignment_and_ranked_join_keeps_unmatched_center(self):
+        data = SasFrame({"PROVIDER_ID": ["002", "003", "001", "004"], "score": [11., 0., 14., 0.],
+                         "peer": ["peer A", "peer B", "peer A", None]})
+        result = sas_procs.fastclus(data, "score", pd.DataFrame({"score": [10., 0., 100.]}),
+                                    maxc=3, converge=0, maxiter=10, strict=1)
+        self.assertEqual(list(result.cluster_centers), ["Cluster", "score"])
+        rows = result.out.copy()
+        self.assertEqual(list(rows), [*data, "CLUSTER", "DISTANCE"])
+        self.assertEqual(rows["Cluster"].tolist(), [1, 2, -1, 2])
+        rows["Cluster"] = rows["Cluster"].abs()
+        self.assertNotIn("Cluster", rows.columns)
+        ranked = result.cluster_centers.sort_values("score", kind="stable").assign(star=[1, 2, 3])
+        with self.assertRaises(KeyError):
+            pd.merge(rows, ranked, on="Cluster")
+        with self.assertRaises(KeyError):
+            rows.drop(columns=["CLUSTER"]).sort_values("Cluster")
+        for label in ("Cluster", "CLUSTER"):
+            ambiguous = ranked.assign(other=ranked["Cluster"]).rename(columns={"other": label})
+            with self.assertRaisesRegex(ValueError, "multiple source columns"):
+                project_output_columns(ambiguous, ["CLUSTER", "star"])
+
+        lookup = project_output_columns(ranked, ["CLUSTER", "star"])
+        joined = sas_procs.rank_fastclus_rows(result, "score", absolute_cluster=True)
+        expected = pd.merge(rows, lookup, on="CLUSTER", how="outer", validate="many_to_one")
+        pd.testing.assert_frame_equal(joined, pd.DataFrame(expected))
+        self.assertEqual(result.out["CLUSTER"].tolist(), [1, 2, -1, 2])
+        invalid = sas_procs.FastclusResult(ranked.assign(CLUSTER=ranked["Cluster"]), result.out, True)
+        with self.assertRaisesRegex(ValueError, "sole key 'Cluster'"):
+            sas_procs.rank_fastclus_rows(invalid, "score", absolute_cluster=True)
+        ordered = joined.sort_values("PROVIDER_ID", na_position="first", kind="stable")
+        output = project_output_columns(ordered, ["PROVIDER_ID", "peer", "star"])
+        self.assertEqual(list(output), ["PROVIDER_ID", "peer", "star"])
+        self.assertTrue(output.iloc[0, :2].isna().all())
+        self.assertEqual(output["PROVIDER_ID"].iloc[1:].tolist(), ["001", "002", "003", "004"])
+        self.assertEqual(output["peer"].iloc[1:4].tolist(), ["peer A", "peer A", "peer B"])
+        self.assertTrue(pd.isna(output["peer"].iloc[-1]))
+        self.assertEqual(output["star"].tolist(), [3, 2, 2, 1, 1])
 
     def test_every_star_matches_sas(self):
         star = data_io.load_sas_output("star_2025jul")
@@ -167,6 +250,11 @@ class FastclusTests(unittest.TestCase):
         data = pd.DataFrame({"x": [0.0, 1.0], "y": [0.0, 1.0]})
         with self.assertRaises(NotImplementedError):
             sas_procs.fastclus(data, ["x", "y"], data, maxc=2, maxiter=10, converge=0)
+
+    def test_seed_must_be_a_dataframe(self):
+        data = pd.DataFrame({"x": [0.0, 1.0]})
+        with self.assertRaisesRegex(TypeError, "DATA and SEED must both be DataFrames"):
+            sas_procs.fastclus(data, "x", data["x"], maxc=2, converge=0)
 
 
 if __name__ == "__main__":

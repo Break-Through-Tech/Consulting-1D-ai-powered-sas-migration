@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from src.hospital_audit import audit_hospital
+from src.hospital_discrepancy import CHECKPOINTS, compare_hospital
 from src.run_pipeline import run_pipeline
 
 
@@ -65,6 +67,19 @@ class FullChainOnGeneratedFixturesTests(unittest.TestCase):
         self.assertEqual(10, len(report["outputs"]))
         self.assertEqual(10, report["counts"]["PASS"])
         self.assertEqual("PASS", report["status"])
+
+    def test_hospital_audit_and_checkpoints_on_reviewed_chain(self):
+        run = self.result["run_dir"]
+        result = audit_hospital(run, "010001")
+        self.assertEqual(result["provider_id"], "010001")
+        self.assertEqual(result["star_rating"], 4)
+        self.assertEqual(result["peer_group"], "3) # of groups=5")
+        self.assertEqual(len(result["groups"]), 5)
+        self.assertAlmostEqual(result["summary_score"], 0.17162228425662915, places=10)
+
+        comparison = compare_hospital(run, "010001")
+        self.assertEqual(len(comparison["checks"]), len(CHECKPOINTS))
+        self.assertEqual({"PASS"}, {check["status"] for check in comparison["checks"]})
 
     def test_no_step_failed_or_was_blocked(self):
         for program in ("program0", "program2"):
