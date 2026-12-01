@@ -79,15 +79,41 @@ These suggestions help narrow an investigation. They do not automatically prove 
 
 ## Running locally
 
-Run the app from the project repository:
+Follow the setup instructions in the main project README first.
+
+### 1. Generate a saved pipeline run
+
+The `output/chain_runs/` directory is not tracked in Git, so a fresh clone will not have any saved pipeline results.
+
+To generate a run without a Gemini API key, use the saved Python examples in `tests/fixtures/`. Inspect the Python files in all three directories before running them. The `--reviewed` flag confirms that the code has been reviewed.
+
+Program 1 writes execution history beside its Python files. To keep the committed fixture unchanged, first copy it into `output/`:
+
+    python -c "import shutil; shutil.copytree('tests/fixtures/program1_generated', 'output/studio_program1_code')"
+
+If that copy already exists from an earlier run, you can reuse it after reviewing its Python files.
+
+Run this command from the project root:
+
+    python -m src.run_pipeline --program0-code tests/fixtures/program0_generated --program1-code output/studio_program1_code --program2-code tests/fixtures/program2_generated --reviewed
+
+The pipeline saves its results and validation reports for the Migration Studio to display.
+
+### 2. Start the app
+
+On macOS or Linux:
 
     bash demo/run_migration_studio.sh
+
+On Windows, with the project virtual environment activated:
+
+    python -m streamlit run demo/migration_studio.py --server.port 8519
 
 Then open:
 
 http://localhost:8519
 
-The launcher looks for a Python environment in the repository, followed by `~/sas-migration/.venv`. Otherwise, it uses `python3`.
+The launcher uses the project's `.venv/bin/python` by default. If that executable is unavailable, it falls back to `python3`.
 
 You can specify an environment manually:
 

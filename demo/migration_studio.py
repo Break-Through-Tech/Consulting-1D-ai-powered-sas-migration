@@ -2,9 +2,8 @@
 
 This file DOES NOT import or modify demo/demo_app.py or hospital_explorer.py.
 
-Install as: repo/demo/migration_studio_final_v11_2.py
 Run from repository root:
-    python -m streamlit run demo/migration_studio_final_v11_2.py --server.port 8519
+    python -m streamlit run demo/migration_studio.py --server.port 8519
 
 Reads existing manifests, a saved chained run, and optional hospital-audit modules.
 No model calls, generated-code execution, changes to files, or live translation.
