@@ -16,4 +16,13 @@ translation_history.json
 
 # Generated code, data, and reports from Program 1 feedback-loop runs.
 /output/program1_feedback/
+# Reports written by python -m src.validation_report.
+/output/validation_report/
+# Code written by python -m src.generate_steps. Read it first; do not commit it.
+/output/program*_generated_code/
+/output/step_repairs/
+/output/step_measurements/
 .venv/
+/output/chain_runs/
+/tests/fixtures/program1_generated/.translation_history/
+/tests/fixtures/program1_generated/translation_history.json
