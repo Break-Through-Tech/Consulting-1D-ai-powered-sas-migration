@@ -702,6 +702,9 @@ def overview_page(run: dict | None) -> None:
             st.button("Check the results", key="guided_results", width="stretch",
                       on_click=navigate_to_view, args=("Validation & Diagnostics",))
             st.caption("See which output tables matched SAS and how they were checked.")
+            st.button("View the Reviewed Runs", key="guided_runs", width="stretch",
+                      on_click=navigate_to_view, args=("Validation & Diagnostics",))
+            st.caption("Look at the key insights of our verified, reviewed runs.")
             st.button("Explore hospital ratings", key="guided_hospital", width="stretch",
                       on_click=navigate_to_view, args=("Hospital Ratings",))
             st.caption("Choose a hospital to see the scores behind its rating.")
