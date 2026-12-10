@@ -254,7 +254,7 @@ Run these from the main project folder.
 
 | Name | GitHub | Worked on |
 |---|---|---|
-| Miguel Garcia | @miguelagarcia-dev | SAS reader, step translator and runner |
+| Miguel Garcia | @miguelagarcia-dev | SAS parser, step translator and runner |
 | George Pulickan | @George-Pulickan | Algorithms and baselines |
 | Lizzette Rivera | @lizzette20 | Pipeline orchestration |
 | Shane Salvador | @devxshane | Feedback loop and evaluation |
@@ -264,13 +264,52 @@ Run these from the main project folder.
 
 ### What everyone worked on
 
-- **Miguel:** built the SAS reader and parser, and the step translator and runner for Programs 0 and 2. Also generated the workflow docs and managed issues and reviews.
-- **George:** wrote hand-built Python versions of all three programs to use as an answer key, plus the SAS-matching clustering and percentile functions behind our main finding.
-- **Lizzette:** built the orchestrator for all three programs, connected it to the translator and validator, and built the full-pipeline run that matches all 10 SAS outputs. Also built most of the Migration Studio demo, hardened the validator and translator, added retries, wrote tools that trace a wrong result to its step and hospital, wrote the orchestration docs, and reviewed teammates' pull requests.
-- **Shane:** built the feedback loop and attempt history. Also added step repair for Programs 0 and 2, a Docker sandbox for running generated code, and the measurements shown in the demo.
-- **Pawanjit:** built the first demo app, then added the reviewed runs page and the AI overview to Migration Studio and finished the demo.
-- **Hao:** built the first validator and the report covering all 10 outputs. Also set the matching tolerance, replaced the rounded CSV files with exact copies, fixed the project setup, kept API key files out of Git, got Gemini's Program 2 code to match SAS, and tested and reviewed teammates' pull requests.
-- **Amanda:** built the Gemini translator for Program 1, which the later translation work builds on.
+#### Miguel Garcia
+
+- **SAS parser:** wrote code that reads the SAS files as text, splits them into single steps (data steps, procedures and macros), and records which tables each step reads and writes. It follows fixed rules, with no AI.
+- **Translating and running Programs 0 and 2:** sends one step at a time to Gemini, turns SAS macros into reusable Python functions, and passes tables and variables to the next step. Nothing runs until a person approves it.
+- **Matching SAS habits:** made column names ignore upper and lower case, as SAS does.
+- **Documentation and coordination:** wrote a generator that builds each program's workflow guide from the parsed steps, and managed issues and reviews.
+
+#### George Pulickan
+
+- **Answer key:** rewrote all three SAS programs in Python by hand, to compare the AI translations against.
+- **SAS clustering:** rebuilt PROC FASTCLUS, which groups hospital scores into the five star levels. It matches all 2,891 SAS ratings.
+- **SAS percentiles:** rebuilt the SAS percentile rule, which gives different cut points from the numpy default.
+
+#### Lizzette Rivera
+
+- **Orchestrator:** built the controller that decides which step runs next, checks that its inputs exist, and holds back steps that depend on a failed one.
+- **Full pipeline:** chained the three programs so each one uses the Python results of the one before, not the SAS results. All 10 outputs match.
+- **Reliability:** added retries with growing wait times for temporary API errors, and made the validator and translator handle bad input such as duplicate hospital IDs.
+- **Finding errors:** built tools that compare one hospital with SAS at seven checkpoints and point to the steps that could be wrong.
+- **Demo and reviews:** built most of Migration Studio, wrote the orchestration guide, and reviewed teammates' pull requests.
+
+#### Shane Salvador
+
+- **Feedback loop:** when results do not match SAS, the old code and the differences go back to Gemini for a fix, with a limit of three attempts.
+- **Repairs and history:** added repairs for steps that crash in Programs 0 and 2, and a log of every version of the code that Gemini wrote.
+- **Sandbox:** set up a Docker container with no network and a read-only file system for running generated code during measurements.
+- **Measurements:** recorded how often translations worked and how many fixes they needed. The demo charts these.
+
+#### Pawanjit Birdi
+
+- **First demo:** built a Streamlit web app that shows the SAS next to the Python, the validation results and an AI analysis.
+- **Final demo:** added charts of the reviewed runs (first-try success, overall success and fix attempts) and an AI explanation of the SAS code to Migration Studio.
+
+#### Hao Li
+
+- **Validator:** built the checker that matches rows by hospital ID, compares every value with SAS, and handles SAS habits such as blank meaning missing.
+- **Report:** built one pass or fail report for all 10 outputs, with the size of the differences in each column.
+- **Accurate answer key:** replaced the rounded result files with exact copies and set how close two numbers must be to match.
+- **Setup and safety:** fixed the project setup and kept API key files out of Git.
+- **Program 2 and reviews:** got Gemini's Program 2 code to match SAS, and tested and reviewed teammates' pull requests.
+
+#### Amanda Tsai
+
+- **First translator:** built the connection to Gemini that turns Program 1 into Python, which later translation work builds on.
+- **Prompts:** wrote instructions that spell out how SAS behaves, such as skipping missing values in sums and keeping leading zeros in hospital IDs.
+- **Structured replies:** made Gemini answer in a fixed format that the code checks before using it.
 
 AI Studio Coach: Ananya Devarakonda.
 
