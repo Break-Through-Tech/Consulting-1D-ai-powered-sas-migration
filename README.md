@@ -157,31 +157,17 @@ Gemini's output changes between runs, so Programs 0 and 2 are not stable yet. Se
 
 A Streamlit web app that walks through the whole migration in the browser. It reads saved results, so nothing is re-run while you click around. Start it with the command under [Run](#run), and see the [demo walkthrough](demo/walkthrough.md) for screenshots of every page.
 
-| Page | What you can do | Built by |
-|---|---|---|
-| Home | See the three programs and whether their outputs match SAS | Lizzette |
-| See the code | Read each SAS step next to its Python | Lizzette; Pawanjit added the AI overview and fix counts |
-| Check the results | See how each output table compares with SAS | Lizzette |
-| View the reviewed runs | See how reliable Gemini was across the reviewed runs | Pawanjit |
-| Explore hospital ratings | Pick a hospital and see the scores behind its rating | Lizzette |
-
-### How the final demo changed
-
-Pawanjit owned the demo. Pawanjit first built a one-page app for Program 1. Lizzette then built Migration Studio, which walks through all three programs. Pawanjit built the final version on top of it. The Studio showed that the translations match SAS. Pawanjit's changes also show **how much work it took to get there**.
-
-| | First Studio version | Final version |
-|---|---|---|
-| Question it answers | Do the results match SAS? | Also: how often did Gemini get it right, and how many fixes did it need? |
-| Pages | Four | Five, adding the reviewed runs |
-| Measurements | Not shown | First-try success, pass rate, fix attempts and largest difference, with three charts |
-| Program 2 | One saved run | Compare five reviewed runs one at a time or as an average |
-| Code page | SAS and Python side by side | Adds the number of fixes each step needed, and an AI explanation of the SAS |
-| Gemini | Never called | Called only for the AI explanation, if you add a key |
-| Which app | Two separate demos | One final app, with the first one kept in `demo/old_demo/` |
+| Page | What you can do |
+|---|---|
+| Home | See the three programs and whether their outputs match SAS |
+| See the code | Read each SAS step next to its Python, with an AI explanation and the number of fixes it needed |
+| Check the results | See how each output table compares with SAS |
+| View the reviewed runs | See how reliable Gemini was across the reviewed runs |
+| Explore hospital ratings | Pick a hospital and see the scores behind its rating |
 
 ![The reviewed runs page, showing first-try success by program](demo/screenshots/4-reviewed-runs.png)
 
-**What the new page shows:** Programs 0 and 1 needed no fixes in their reviewed runs. Program 2 was harder. Across five runs, 77% to 88% of steps worked on the first try, each run needed 3 to 7 fixes, and 3 of the 5 runs passed. A single "all outputs match" result does not show this.
+**What the reviewed runs show:** Programs 0 and 1 needed no fixes in their reviewed runs. Program 2 was harder. Across five runs, 77% to 88% of steps worked on the first try, each run needed 3 to 7 fixes, and 3 of the 5 runs passed. A single "all outputs match" result does not show this.
 
 ## What worked and what didn't
 
@@ -324,10 +310,12 @@ Run these from the main project folder.
 
 #### Pawanjit Birdi
 
-- **First demo:** built the team's first Streamlit app, showing the SAS next to the Python, the validation results and an AI analysis.
-- **Final demo:** owned the demo and built the final version of Migration Studio on top of Lizzette's.
-- **Showing reliability:** designed a new page that charts first-try success, pass rate and fix attempts, and compares the five Program 2 runs.
-- **Explaining the code:** added an AI explanation of each SAS step and the number of fixes that step needed.
+- **First demo:** built the team's first Streamlit app, for Program 1, showing the SAS next to the Python, the validation results and an AI analysis. Then reworked the layout and colors so the code was easier to read.
+- **Final demo:** owned the demo and built the latest version of Migration Studio.
+- **Reviewed runs page:** built a page that shows first-try success, pass rate, fix attempts and the largest difference for each program, with three bar charts. A menu switches between the five Program 2 runs and their average.
+- **Real measurements:** connected the app to the saved run results, so the charts and numbers come from the team's reviewed runs.
+- **Code page:** added an AI explanation of each SAS step, with a clear message when there is no API key, and the number of fixes each step needed.
+- **Cleanup:** made one final app and moved the first one to `demo/old_demo/`.
 
 #### Hao Li
 
