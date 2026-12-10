@@ -1085,7 +1085,7 @@ def data_visualization_page(results: dict | None) -> None:
         else:
             run3 = next((run for run in results["runs"] if run["id"] == RESULTS_LABELS[2][ind-1]), None)
             fts3 = run3["first_try_success_rate"]*100
-            largdiff3 = max((inner_dict["largest_difference"] for inner_dict in run3["outputs"].values() if inner_dict["largest_difference"] is not None), default=0)
+            largdiff3 = max((inner_dict["largest_difference"] for inner_dict in run3["outputs"].values() if inner_dict["largest_difference"] is not None), default=None)
             status3=0
             if run3["status"] == "PASS":
                 status3=100
@@ -1172,7 +1172,7 @@ def data_visualization_page(results: dict | None) -> None:
             st.markdown("**Largest Difference:**", text_alignment="center")
             st.caption("Absolute Tolerance of 1e-12", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">{largdiff3:0.2e}</p>',
+                f'<p style="font-size: 50px;">{"Not checked" if largdiff3 is None else f"{largdiff3:0.2e}"}</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
