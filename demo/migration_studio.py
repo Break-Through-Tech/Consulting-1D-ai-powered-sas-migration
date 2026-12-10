@@ -386,6 +386,15 @@ def clean_table(frame: pd.DataFrame):
         "color": "#1F2937",
     })
 
+def short_number(value: Any) -> str:
+    """Tiny differences as 1.57e-13, so they fit in a table column."""
+    if value is None:
+        return "—"
+    if not isinstance(value, (int, float)):
+        return str(value)
+    return "0" if value == 0 else f"{value:.2e}"
+
+
 def esc(text: Any) -> str:
     return html.escape(str(text))
 
@@ -936,7 +945,7 @@ def validation_page(run: dict | None) -> None:
                 "Program": f"Program {program}",
                 "Output table": name,
                 "Status": chip_status(item.get("status", "NOT_CHECKED")),
-                "Largest absolute difference": item.get("largest_difference"),
+                "Largest difference": short_number(item.get("largest_difference")),
             })
     results_col, guidance_col = st.columns([1.75, 1], gap="medium")
     with results_col:
@@ -984,7 +993,7 @@ def validation_page(run: dict | None) -> None:
                     for name, values in stats.items():
                         if not isinstance(values, dict):
                             continue
-                        table.append({"Column": name, "Maximum absolute difference": values.get("max_abs_diff"),
+                        table.append({"Column": name, "Largest difference": short_number(values.get("max_abs_diff")),
                                       "Mismatched values": values.get("mismatch_count", "—")})
                     st.dataframe(clean_table(pd.DataFrame(table)), width="stretch", hide_index=True)
                 else:
