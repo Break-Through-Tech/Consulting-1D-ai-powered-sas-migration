@@ -8,7 +8,7 @@ The app brings the code, validation results, and hospital-level data together in
 
 ## What you can explore
 
-The app has four main pages.
+The app has five main pages. For a guided tour with screenshots, see the [demo walkthrough](walkthrough.md).
 
 ### 1. Home
 
@@ -49,7 +49,11 @@ You can also select an individual table to inspect its validation details, inclu
 
 Comparing intermediate results helps us identify differences that might not be visible in the final star ratings.
 
-### 4. Explore hospital ratings
+### 4. View the reviewed runs
+
+Charts from `demo/results.json` for the final live Gemini runs: how many steps worked on the first try, the largest difference from SAS, and how many fixes were needed. Programs 0 and 1 have one run each, and Program 2 has five.
+
+### 5. Explore hospital ratings
 
 Choose an individual hospital using its six-digit ID to explore the results behind its star rating.
 
