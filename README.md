@@ -7,6 +7,8 @@ Uses Gemini to turn SAS programs into Python, then checks that the Python gives 
 
 ## Status
 
+- **Full pipeline:** Programs 0, 1, and 2 run together using saved, reviewed Python translations. The full-chain fixture tests verify that all 10 output tables match SAS without substituting SAS reference outputs between programs.
+
 - **Program 1:** works. 5 real Gemini runs matched SAS on all 5 tables. The largest difference was `1.24e-14`.
 - **Program 0:** works on one real Gemini run. All 33 steps ran and all 3 outputs matched SAS (largest difference `1.57e-13`). Gemini's output changes between runs, so it is not stable yet. That run is saved as a test (`tests/fixtures/program0_generated/`). See `docs/step_runner.md`.
 - **Program 2:** works on one real Gemini run. All 31 steps ran and both outputs matched SAS (largest difference `4.44e-15`). It starts from the SAS outputs of Programs 0 and 1, not from AI outputs, and Gemini's output changes between runs, so it is not stable yet. That run is saved as a test (`tests/fixtures/program2_generated/`). See `docs/step_runner.md`.
@@ -40,7 +42,7 @@ Run these from the main project folder.
   ```
   python -m src.validation_report --baseline
   ```
-  This checks the hand-written Python. To check a pipeline run, give it the folder of CSVs instead, for example `python -m src.validation_report output/data`. The pipeline makes only Program 1's five tables today, so the best result for that folder is `INCOMPLETE` (5 of 10 not checked). More details: `docs/validation_report.md`
+  This checks the hand-written Python. To check a pipeline run, give it the folder of CSVs instead, for example `python -m src.validation_report output/data`. Standalone Program 1 execution produces five tables. The full-chain runner produces all ten tables in its run-specific data directory. More details: `docs/validation_report.md`
 - **Get code from Gemini** (uses your key):
   ```
   python -m src.program1_integration
@@ -55,6 +57,14 @@ Run these from the main project folder.
   python -m src.run_program 0 --code-dir output/program0_generated_code --reviewed
   ```
   To try it without a key, run the saved examples: `python -m src.run_program 0 --code-dir tests/fixtures/program0_generated --reviewed` and `python -m src.run_program 2 --code-dir tests/fixtures/program2_generated --reviewed`. More details: `docs/step_runner.md`
+- **Run all three programs together** (using reviewed saved translations):
+
+  ```bash
+  python -m src.run_pipeline --reviewed
+  ```
+
+  See [the orchestration guide](docs/orchestration.md) for code directory requirements, execution safeguards, and an example using saved translations without a Gemini API key.
+
 - **Run the demo:**
   ```
   python -m streamlit run demo/migration_studio.py
@@ -68,6 +78,8 @@ Run these from the main project folder.
 - More details: `docs/program1_integration.md`
 
 ## Docs
+
+- `docs/orchestration.md`: full-chain execution, data handoffs, safeguards, reproducibility, and dependency tracing.
 
 - `docs/DOCUMENTATION_sas_reader.md`: how the SAS is split into steps (the manifests).
 - `docs/program1_integration.md`: Program 1 generate, review, run, and the feedback loop.
