@@ -6,6 +6,30 @@ Uses Gemini to turn SAS programs into Python, then checks that the Python gives 
 - **Challenge Advisor:** Parker Malek, Oregon Health Authority
 - **Program:** Break Through Tech AI Studio, Fall 2026
 
+![Migration Studio home page](demo/screenshots/1-home.png)
+
+## The problem
+
+Many organizations still run their analysis in SAS, which is costly. Moving it to Python by hand takes a lot of translating and testing, and a small difference in how the two languages calculate can change the results.
+
+Our test case is the CMS Overall Hospital Quality Star Rating package: three SAS programs and a macro file that turn hospital quality measures into a 1 to 5 star rating.
+
+## Our approach
+
+1. **Read the SAS:** split each program into small steps and record each step's inputs and outputs in a manifest (`manifests/`).
+2. **Translate:** Gemini turns the steps into Python. A person reads the code before it runs.
+3. **Run:** the steps run in dependency order, and results pass from one program to the next.
+4. **Check:** compare every output table with the SAS result, row by row and column by column.
+5. **Fix:** when a step fails, Gemini can be asked for a new version, with limits on the number of tries.
+6. **Explain:** workflow docs are generated from the manifests, and a demo app shows the SAS, the Python and the results.
+
+## What we found
+
+- **All 10 output tables match SAS** when the three programs run together on saved, reviewed translations.
+- **Code that looks the same can give different answers.** SAS's clustering (PROC FASTCLUS) has no exact Python equivalent. scikit-learn's `KMeans` gave a different star rating to 73 of 2,891 hospitals. Our hand-written version (`src/sas_procs.py`) matches all 2,891.
+- **Small defaults matter.** SAS and numpy calculate percentiles differently, and SAS ignores upper and lower case in column names.
+- **Gemini's code changes between runs,** so every run is checked against SAS and not assumed to be right.
+
 ## Status
 
 - **Full pipeline:** Programs 0, 1, and 2 run together using saved, reviewed Python translations. The full-chain fixture tests verify that all 10 output tables match SAS without substituting SAS reference outputs between programs.
@@ -16,7 +40,7 @@ Uses Gemini to turn SAS programs into Python, then checks that the Python gives 
 
 ## Setup
 
-You need Python 3.10 or newer.
+You need Python 3.11 or newer.
 
 ```
 git clone https://github.com/Break-Through-Tech/Consulting-1D-ai-powered-sas-migration.git
@@ -69,6 +93,7 @@ Run these from the main project folder.
   ```
   python -m streamlit run demo/migration_studio.py
   ```
+  See the [demo walkthrough](demo/walkthrough.md) for screenshots of each page.
 
 ## Good to know
 
@@ -76,6 +101,12 @@ Run these from the main project folder.
 - The original rounded CSVs are in `data/Project_1/archive/`.
 - If a check fails, look at the failing rows. Don't raise the tolerance.
 - More details: `docs/program1_integration.md`
+
+## Next steps
+
+- Try the pipeline on more SAS programs.
+- Make translation more reliable, with better retries and more edge-case tests.
+- Make the demo easier to explore and review.
 
 ## Docs
 
@@ -91,15 +122,17 @@ Run these from the main project folder.
 
 ## Team
 
-| Name | GitHub |
-|---|---|
-| George Pulickan | @George-Pulickan |
-| Hao Li | @becomingWise |
-| Lizzette Rivera | @lizzette20 |
-| Pawanjit Birdi | @pb125-sy |
-| Miguel Garcia | @miguelagarcia-dev |
-| Shane Salvador | @devxshane |
-| Amanda Tsai | @amytxc |
+| Name | GitHub | Worked on |
+|---|---|---|
+| Miguel Garcia | @miguelagarcia-dev | SAS reader, step translator and runner |
+| George Pulickan | @George-Pulickan | Algorithms and baselines |
+| Lizzette Rivera | @lizzette20 | Pipeline orchestration |
+| Shane Salvador | @devxshane | Feedback loop and evaluation |
+| Pawanjit Birdi | @pb125-sy | Demo and documentation |
+| Hao Li | @becomingWise | Validator |
+| Amanda Tsai | @amytxc | Translator |
+
+AI Studio Coach: Ananya Devarakonda.
 
 ## License
 
