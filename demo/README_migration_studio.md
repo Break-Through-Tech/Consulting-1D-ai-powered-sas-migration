@@ -139,11 +139,11 @@ Hospital-level comparisons also require the project's audit modules and original
 ## Notes
 
 - The app is read-only and uses saved results.
-- It does not call Gemini or generate new translations.
+- It does not generate new translations. With a Gemini key set up, the code page asks Gemini to explain the selected SAS.
 - It does not rerun the pipeline, trigger the feedback loop, or modify project data.
 - The hospital data shown is from the July 2025 reference dataset.
 - The app is a project demonstration, not an official CMS hospital-rating service.
-- It is separate from the team's existing `demo/demo_app.py`.
+- It is separate from the team's existing `demo/old_demo/demo_app.py`.
 
 ## Project
 
