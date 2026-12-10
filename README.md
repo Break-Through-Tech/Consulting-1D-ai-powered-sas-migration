@@ -132,6 +132,16 @@ Run these from the main project folder.
 | Hao Li | @becomingWise | Validator |
 | Amanda Tsai | @amytxc | Translator |
 
+### What everyone worked on
+
+- **Miguel:** built the SAS reader and parser, and the step translator and runner for Programs 0 and 2. Also generated the workflow docs and managed issues and reviews.
+- **George:** wrote hand-built Python versions of all three programs to use as an answer key, plus the SAS-matching clustering and percentile functions behind our main finding.
+- **Lizzette:** built the orchestrator for all three programs, connected it to the translator and validator, and built the full-pipeline run that matches all 10 SAS outputs. Also built most of the Migration Studio demo, hardened the validator and translator, added retries, wrote tools that trace a wrong result to its step and hospital, wrote the orchestration docs, and reviewed teammates' pull requests.
+- **Shane:** built the feedback loop and attempt history. Also added step repair for Programs 0 and 2, a Docker sandbox for running generated code, and the measurements shown in the demo.
+- **Pawanjit:** built the first demo app, then added the reviewed runs page and the AI overview to Migration Studio and finished the demo.
+- **Hao:** built the first validator and the report covering all 10 outputs. Also set the matching tolerance, replaced the rounded CSV files with exact copies, fixed the project setup, kept API key files out of Git, got Gemini's Program 2 code to match SAS, and tested and reviewed teammates' pull requests.
+- **Amanda:** built the Gemini translator for Program 1, which the later translation work builds on.
+
 AI Studio Coach: Ananya Devarakonda.
 
 ## License
