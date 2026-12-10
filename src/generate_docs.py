@@ -73,7 +73,7 @@ BEHAVIOURS = {
         "Output columns are in a fixed order: `PROVIDER_ID`, the measures, `C1`..`Cn`, count, weight, score before standardizing, `Mean`, `StdDev`, `grp_score`.",
     ],
     2: [
-        "PROC FASTCLUS has no exact Python equivalent. `src/sas_procs.py` has a hand-written `fastclus` that reproduces every SAS star; scikit-learn's `KMeans` gives a different star for 73 of 2,891 hospitals.",
+        "PROC FASTCLUS has no exact Python equivalent. `src/sas_procs.py` has a hand-written `fastclus` that reproduces every SAS star; scikit-learn's `KMeans` gives a different star for 2 of 2,891 hospitals with SAS's starting points, and 18 to 437 with random ones.",
         "The cluster seeds are the quintile medians, computed with SAS's default percentile definition (PCTLDEF=5), which differs from numpy's.",
         "The second FASTCLUS run uses `strict=1`, which has no `KMeans` equivalent.",
         "Clustering is done separately inside each peer group, so the same star can mean a different summary-score range in different peer groups.",

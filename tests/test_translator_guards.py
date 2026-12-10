@@ -12,7 +12,8 @@ from src.translation_history import LocalJSONHistoryStore
 
 class TranslatorGuardTests(unittest.TestCase):
 
-    def run_fake(self, group_code, provider_ids=None, values=None, stale_outputs=None):
+    def run_fake(self, group_code, provider_ids=None, values=None, stale_outputs=None,
+                 answer="RUN"):
         """Run the translator with fake Gemini responses and temporary files."""
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -91,6 +92,7 @@ class TranslatorGuardTests(unittest.TestCase):
                 return group_code[step["id"]]
 
         with (
+            patch("builtins.input", return_value=answer),
             patch.object(translator, "GeminiSASTranslator", FakeTranslator),
             patch.object(translator, "DEFAULT_MANIFEST", manifest_path),
             patch.object(translator, "DEFAULT_GROUP_CONFIG", config_path),
@@ -120,6 +122,12 @@ class TranslatorGuardTests(unittest.TestCase):
         self.assertTrue(all(r["validation_status"] == "not_run" for r in outcomes))
         starts = [r for r in records if r["type"] == "execution_started"]
         self.assertTrue(all(r["review_status"] == "not_recorded" for r in starts))
+
+    def test_nothing_runs_without_approval(self):
+        result = self.run_fake({"om": "out_df = input_df.copy()"}, answer="no")
+        self.assertIs(result, False)
+        self.assertFalse((self.data_dir / "OUTCOME_MORTALITY.csv").exists())
+        self.assertEqual(self.history()[-1]["status"], "REVIEW_REQUIRED")
 
     def test_legacy_request_error_is_separate_from_candidates(self):
         with self.assertRaisesRegex(TimeoutError, "offline"):

@@ -149,7 +149,7 @@ The scikit-learn rows come from `python notebooks/kmeans_comparison.py` (needs `
 
 - **Program 1:** 5 real runs matched SAS on all 5 tables. The largest difference was `1.24e-14`.
 - **Program 0:** one real run matched. All 33 steps ran and all 3 outputs matched SAS. It is saved as a test (`tests/fixtures/program0_generated/`).
-- **Program 2:** one real run matched. All 31 steps ran and both outputs matched SAS. It started from the SAS outputs of Programs 0 and 1, not from AI outputs. It is saved as a test (`tests/fixtures/program2_generated/`).
+- **Program 2:** one real run matched. All 31 steps ran and both outputs matched SAS. It started from the SAS outputs of Programs 0 and 1, not from AI outputs. It is saved as a test (`tests/fixtures/program2_generated/`). In five later measured runs, 3 passed.
 
 Gemini's output changes between runs, so Programs 0 and 2 are not stable yet. See `docs/step_runner.md`.
 
