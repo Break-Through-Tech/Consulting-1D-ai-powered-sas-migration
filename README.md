@@ -1,4 +1,4 @@
-# AI-Powered SAS Migration
+# AI-Powered SAS Migration with Abt Global
 
 Uses Gemini to turn SAS programs into Python, then checks that the Python gives the same results as SAS.
 
@@ -8,11 +8,73 @@ Uses Gemini to turn SAS programs into Python, then checks that the Python gives 
 
 ![Migration Studio home page](demo/screenshots/1-home.png)
 
-## The problem
+## Project overview
 
-Many organizations still run their analysis in SAS, which is costly. Moving it to Python by hand takes a lot of translating and testing, and a small difference in how the two languages calculate can change the results.
+**Objective:** move a SAS data pipeline to Python, prove that the results match, and explain how the pipeline works.
 
-Our test case is the CMS Overall Hospital Quality Star Rating package: three SAS programs and a macro file that turn hospital quality measures into a 1 to 5 star rating.
+**Scope:** the CMS Overall Hospital Quality Star Rating package for July 2025. It has three SAS programs and a macro file that turn hospital quality measures into a 1 to 5 star rating.
+
+**Goals:**
+- Translate the SAS into Python with a large language model.
+- Check every output against the SAS result.
+- Find where results differ.
+- Document each program's workflow.
+
+**Why it matters:** many organizations still run their analysis in SAS, which is costly. Moving it to Python by hand takes a lot of translating, testing and documenting, and a small difference in how the two languages calculate can change a published rating. A tool that translates and checks the work could lower that effort for teams like our partner's, while keeping a person in charge of what runs.
+
+## Project highlights
+
+- **All 10 output tables match SAS** when the three programs run together on saved, reviewed translations.
+- **Code that looks the same can give different answers.** SAS's clustering (PROC FASTCLUS) has no exact Python equivalent. Our hand-written version (`src/sas_procs.py`) matches all 2,891 SAS star ratings. scikit-learn's `KMeans` does not.
+- **Small defaults matter.** SAS and numpy calculate percentiles differently, and SAS ignores upper and lower case in column names.
+- **Gemini's code changes between runs,** so every run is checked against SAS and not assumed to be right.
+
+## Data
+
+**Source:** the public CMS [Overall Hospital Quality Star Rating SAS package](https://qualitynet.cms.gov/inpatient/public-reporting/overall-ratings/software), stored in `data/Project_1/`.
+
+| File | Size | What is in it |
+|---|---|---|
+| Input (`alldata_2025jul`) | 4,566 rows, 93 columns | One row per hospital: an ID, 46 quality measure scores, and 46 sample size and survey columns |
+| SAS results | 10 tables | The answer key, one or more tables from each program |
+| SAS programs | 3 programs and 1 macro file | The code we translated |
+
+The 46 measures fall into five groups. The weights are used for the final summary score.
+
+| Group | Measures | Weight |
+|---|---|---|
+| Mortality | 7 | 22% |
+| Safety of care | 8 | 22% |
+| Readmission | 11 | 22% |
+| Patient experience | 8 | 22% |
+| Timely and effective care | 12 | 12% |
+
+### Preparation and assumptions
+
+The SAS programs prepare the data, and the Python follows the same rules:
+
+- Measures reported by 100 hospitals or fewer are dropped. None were in this release.
+- Missing scores stay missing. They are not filled in.
+- Each measure is standardized to a mean of 0 and a standard deviation of 1.
+- Measures where lower is better are flipped, so higher always means better.
+- `PROVIDER_ID` is kept as text, so leading zeros are not lost.
+
+For checking results:
+
+- The `.sas7bdat` files are the ground truth. The output CSVs we were first given were rounded, so we replaced them with exact copies.
+- Two numbers match when they differ by no more than `1e-12` plus `1e-9` times the SAS number.
+
+### What the data showed
+
+![Histogram of how many of the 46 measures each hospital reports](docs/images/measures-per-hospital.png)
+
+**Hospitals report very different amounts of data.** The median hospital reports 29 of 46 measures, and about 43% of all scores are missing. This is why missing values have to be handled exactly as SAS handles them.
+
+![Bar chart of hospitals by star rating](docs/images/star-ratings.png)
+
+**More than a third of hospitals get no rating.** 1,675 of 4,566 do not have enough measure groups. Among rated hospitals, 3 stars is the most common.
+
+Redraw the charts with `python notebooks/readme_charts.py` (needs `pip install matplotlib`).
 
 ## Our approach
 
@@ -23,20 +85,89 @@ Our test case is the CMS Overall Hospital Quality Star Rating package: three SAS
 5. **Fix:** when a step fails, Gemini can be asked for a new version, with limits on the number of tries.
 6. **Explain:** workflow docs are generated from the manifests, and a demo app shows the SAS, the Python and the results.
 
-## What we found
+We did not train a model. We used a pre-trained one (`gemini-3.5-flash-lite`) and put the effort into the prompts, the checks and the retries.
 
-- **All 10 output tables match SAS** when the three programs run together on saved, reviewed translations.
-- **Code that looks the same can give different answers.** SAS's clustering (PROC FASTCLUS) has no exact Python equivalent. scikit-learn's `KMeans` gave a different star rating to 73 of 2,891 hospitals. Our hand-written version (`src/sas_procs.py`) matches all 2,891.
-- **Small defaults matter.** SAS and numpy calculate percentiles differently, and SAS ignores upper and lower case in column names.
-- **Gemini's code changes between runs,** so every run is checked against SAS and not assumed to be right.
+### Why these methods and tools
 
-## Status
+| Choice | Reason |
+|---|---|
+| Rule-based SAS parser | Splits the programs the same way every time, with no model guessing |
+| Small steps | Each one is easier to review, check and retry |
+| Gemini | Writes code from SAS text, and has a free tier we could run on |
+| pandas and numpy | The common Python tools for table work |
+| Our own clustering and percentile functions | The library versions do not match SAS |
+| Comparing every value with SAS | Row counts and averages alone can hide a wrong hospital |
+| Human review before running | Generated code can access your computer |
+| Streamlit | A quick way to build a demo in Python |
 
-- **Full pipeline:** Programs 0, 1, and 2 run together using saved, reviewed Python translations. The full-chain fixture tests verify that all 10 output tables match SAS without substituting SAS reference outputs between programs.
+### Code highlights
 
-- **Program 1:** works. 5 real Gemini runs matched SAS on all 5 tables. The largest difference was `1.24e-14`.
-- **Program 0:** works on one real Gemini run. All 33 steps ran and all 3 outputs matched SAS (largest difference `1.57e-13`). Gemini's output changes between runs, so it is not stable yet. That run is saved as a test (`tests/fixtures/program0_generated/`). See `docs/step_runner.md`.
-- **Program 2:** works on one real Gemini run. All 31 steps ran and both outputs matched SAS (largest difference `4.44e-15`). It starts from the SAS outputs of Programs 0 and 1, not from AI outputs, and Gemini's output changes between runs, so it is not stable yet. That run is saved as a test (`tests/fixtures/program2_generated/`). See `docs/step_runner.md`.
+| File | What it does |
+|---|---|
+| `src/sas_reader/` | Splits the SAS programs into steps and writes the manifests |
+| `src/translator.py` | Sends each step to Gemini and gets Python back |
+| `src/step_runner.py` | Runs translated steps and keeps tables and macro variables between them |
+| `src/orchestrate.py` | Orders the steps and runs them by their dependencies |
+| `src/run_pipeline.py` | `run_pipeline()` runs all three programs and hands results forward |
+| `src/validate.py` | `compare_detailed()` compares one table with SAS, column by column |
+| `src/validation_report.py` | Checks all 10 outputs and writes one report |
+| `src/sas_procs.py` | `fastclus()` and `percentile()` behave like the SAS procedures |
+| `src/step_repair.py` | Asks Gemini again for a step that failed |
+| `src/baseline/` | Hand-written Python for all three programs, used as a comparison |
+| `demo/migration_studio.py` | The demo app |
+
+## Results
+
+A full run on the saved, reviewed translations:
+
+| Program | Output table | Rows | Result | Largest difference |
+|---|---|---|---|---|
+| 0 | `LESS100_MEASURE` | 0 | Match | none (columns only) |
+| 0 | `MEASURE_AVERAGE_STDDEV_2025JUL` | 5 | Match | `1.1e-13` |
+| 0 | `STD_DATA_2025JUL_ANALYSIS` | 4,566 | Match | `1.6e-13` |
+| 1 | `OUTCOME_MORTALITY` | 4,566 | Match | `3.2e-14` |
+| 1 | `OUTCOME_SAFETY` | 4,566 | Match | `4.0e-14` |
+| 1 | `OUTCOME_READMISSION` | 4,566 | Match | `1.8e-13` |
+| 1 | `PTEXP` | 4,566 | Match | `2.7e-15` |
+| 1 | `PROCESS` | 4,566 | Match | `2.8e-14` |
+| 2 | `STAR_2025JUL` | 4,566 | Match | `1.8e-13` |
+| 2 | `NATIONAL_AVERAGE_2025JUL` | 1 | Match | `1.7e-14` |
+
+### Compared with a standard library
+
+Star ratings that differ from SAS, out of 2,891 rated hospitals:
+
+| Clustering method | Hospitals that differ |
+|---|---|
+| Our `fastclus` | 0 |
+| scikit-learn `KMeans`, given SAS's starting points | 2 |
+| scikit-learn `KMeans`, random starting points (30 seeds) | 18 to 437 |
+
+The scikit-learn rows come from `python notebooks/kmeans_comparison.py` (needs `pip install scikit-learn`).
+
+### Live Gemini runs
+
+- **Program 1:** 5 real runs matched SAS on all 5 tables. The largest difference was `1.24e-14`.
+- **Program 0:** one real run matched. All 33 steps ran and all 3 outputs matched SAS. It is saved as a test (`tests/fixtures/program0_generated/`).
+- **Program 2:** one real run matched. All 31 steps ran and both outputs matched SAS. It started from the SAS outputs of Programs 0 and 1, not from AI outputs. It is saved as a test (`tests/fixtures/program2_generated/`).
+
+Gemini's output changes between runs, so Programs 0 and 2 are not stable yet. See `docs/step_runner.md`.
+
+## What worked and what didn't
+
+**What worked**
+
+- **Small steps.** When something failed, we knew which step to look at and could retry only that one.
+- **An exact answer key.** Comparing every value with SAS caught errors that looked right.
+- **Hand-written baselines.** They showed whether a mismatch came from the translation or from the data.
+- **Helper functions for SAS procedures.** Gemini calls them instead of guessing at the behavior.
+
+**What didn't**
+
+- **Rounded reference files.** Correct code failed until we switched to exact values.
+- **Standard library clustering.** `KMeans` is a different algorithm from PROC FASTCLUS, so some stars changed.
+- **Column name case.** SAS ignores it and pandas does not. We made the step runner ignore case too.
+- **Getting it right the first time.** The first run of the saved Program 2 code ran only 6 of 31 steps. It took 11 rounds of retries with feedback, and about half of them came from case.
 
 ## Setup
 
@@ -46,7 +177,7 @@ You need Python 3.11 or newer.
 git clone https://github.com/Break-Through-Tech/Consulting-1D-ai-powered-sas-migration.git
 cd Consulting-1D-ai-powered-sas-migration
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate    # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env
 ```
@@ -111,7 +242,6 @@ Run these from the main project folder.
 ## Docs
 
 - `docs/orchestration.md`: full-chain execution, data handoffs, safeguards, reproducibility, and dependency tracing.
-
 - `docs/DOCUMENTATION_sas_reader.md`: how the SAS is split into steps (the manifests).
 - `docs/program1_integration.md`: Program 1 generate, review, run, and the feedback loop.
 - `docs/step_runner.md`: Programs 0 and 2, the translator, and how to run them.
