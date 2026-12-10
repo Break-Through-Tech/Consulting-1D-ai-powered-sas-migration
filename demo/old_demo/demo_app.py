@@ -1,10 +1,17 @@
 import streamlit as st
 import pandas as pd
-from src.program1_integration import DEFAULT_CODE_DIR, run_reviewed_program1
 import json
 import os
 from dotenv import load_dotenv
 from google import genai
+from pathlib import Path
+import sys
+
+SCRIPT_DIR = Path(__file__).resolve().parent 
+REPO_ROOT = SCRIPT_DIR.parent.parent 
+sys.path.insert(0, str(REPO_ROOT))   
+
+from src.program1_integration import DEFAULT_CODE_DIR, run_reviewed_program1
 
 
 st.set_page_config(layout="wide")
@@ -21,7 +28,7 @@ if not all((DEFAULT_CODE_DIR / f"{name}.py").is_file() for name in REVIEWED_FILE
 
 col1, col2, = st.columns(2)
 
-filepathSAS = "manifests/program1.json"
+filepathSAS = f"{REPO_ROOT}/manifests/program1.json"
 with open(filepathSAS, "r", encoding="utf-8") as file:
     code_content = json.load(file)
 
@@ -36,7 +43,7 @@ with col1:
 
 with col2: 
     st.subheader("Python Code")
-    filepathgrp = "output/program1_reviewed_code/grp_score_macro.py"
+    filepathgrp = f"{REPO_ROOT}/output/program1_reviewed_code/grp_score_macro.py"
     with open(filepathgrp, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: grp_score_macro.py")
@@ -51,7 +58,7 @@ with col1:
     st.code(sas_code2, language="sas", line_numbers=True)
 
 with col2:
-    filepathom = "output/program1_reviewed_code/om.py"
+    filepathom = f"{REPO_ROOT}/output/program1_reviewed_code/om.py"
     with open(filepathom, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: om.py")
@@ -66,7 +73,7 @@ with col1:
     st.code(sas_code3, language="sas", line_numbers=True)
 
 with col2:
-    filepathor = "output/program1_reviewed_code/or.py"
+    filepathor = f"{REPO_ROOT}/output/program1_reviewed_code/or.py"
     with open(filepathor, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: or.py")
@@ -81,7 +88,7 @@ with col1:
     st.code(sas_code4, language="sas", line_numbers=True)
 
 with col2:
-    filepathos = "output/program1_reviewed_code/os.py"
+    filepathos = f"{REPO_ROOT}/output/program1_reviewed_code/os.py"
     with open(filepathos, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: os.py")
@@ -96,7 +103,7 @@ with col1:
     st.code(sas_code5, language="sas", line_numbers=True)
 
 with col2:
-    filepathproc = "output/program1_reviewed_code/process.py"
+    filepathproc = f"{REPO_ROOT}/output/program1_reviewed_code/process.py"
     with open(filepathproc, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: process.py")
@@ -111,7 +118,7 @@ with col1:
     st.code(sas_code6, language="sas", line_numbers=True)
 
 with col2:    
-    filepathptex = "output/program1_reviewed_code/ptexp.py"
+    filepathptex = f"{REPO_ROOT}/output/program1_reviewed_code/ptexp.py"
     with open(filepathptex, "r", encoding="utf-8") as file:
        code_content2 = file.read()
     st.write("Python Code: ptexp.py")
