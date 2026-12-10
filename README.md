@@ -58,13 +58,12 @@ Run these from the main project folder.
   python -m src.run_program 0 --code-dir output/program0_generated_code --reviewed
   ```
   To try it without a key, run the saved examples: `python -m src.run_program 0 --code-dir tests/fixtures/program0_generated --reviewed` and `python -m src.run_program 2 --code-dir tests/fixtures/program2_generated --reviewed`. More details: `docs/step_runner.md`
-- **Run all three programs together** (using reviewed saved translations):
-
-  ```bash
-  python -m src.run_pipeline --reviewed
-  ```
-
-  See [the orchestration guide](docs/orchestration.md) for code directory requirements, execution safeguards, and an example using saved translations without a Gemini API key.
+- **Run all three programs together:**
+  - Without a key, use the saved translations: follow [Option 1 in the orchestration guide](docs/orchestration.md#option-1-run-saved-translations-without-a-gemini-api-key).
+  - With your own Gemini code for all three programs, once you have read it (it looks in `output/`):
+    ```
+    python -m src.run_pipeline --reviewed
+    ```
 
 - **Run the demo:**
   ```
