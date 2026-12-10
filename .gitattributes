@@ -1,0 +1,4 @@
+# Same line endings on every computer. Git detects binary files by itself.
+* text=auto eol=lf
+*.sas7bdat binary
+*.png binary
