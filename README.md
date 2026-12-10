@@ -2,7 +2,8 @@
 
 Uses Gemini to turn SAS programs into Python, then checks that the Python gives the same results as SAS.
 
-- **Partner:** Oregon Health Authority
+- **Partner:** Abt Global
+- **Challenge Advisor:** Parker Malek, Oregon Health Authority
 - **Program:** Break Through Tech AI Studio, Fall 2026
 
 ## Status
