@@ -1,12 +1,13 @@
 """Independent, read-only Streamlit walkthrough for Consulting 1D's SAS migration.
 
-This file DOES NOT import or modify demo/demo_app.py or hospital_explorer.py.
+This file DOES NOT import or modify demo/old_demo/demo_app.py or hospital_explorer.py.
 
 Run from repository root:
     python -m streamlit run demo/migration_studio.py --server.port 8519
 
 Reads existing manifests, a saved chained run, and optional hospital-audit modules.
-No model calls, generated-code execution, changes to files, or live translation.
+No generated-code execution, changes to files, or live translation. The only model call
+is the optional AI overview of the SAS on the code page, when a Gemini key is set up.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 RUN_ROOT = ROOT / "output" / "chain_runs"
 
-with open("demo/results.json", "r", encoding="utf-8") as f:
+with open(ROOT / "demo" / "results.json", "r", encoding="utf-8") as f:
     results = json.load(f)
 
 PROGRAM_LABELS = {
@@ -703,7 +704,7 @@ def overview_page(run: dict | None) -> None:
                       on_click=navigate_to_view, args=("Validation & Diagnostics",))
             st.caption("See which output tables matched SAS and how they were checked.")
             st.button("View the Reviewed Runs", key="guided_runs", width="stretch",
-                      on_click=navigate_to_view, args=("Validation & Diagnostics",))
+                      on_click=navigate_to_view, args=("Data Visualization",))
             st.caption("Look at the key insights of our verified, reviewed runs.")
             st.button("Explore hospital ratings", key="guided_hospital", width="stretch",
                       on_click=navigate_to_view, args=("Hospital Ratings",))
@@ -843,19 +844,18 @@ def code_page(run: dict | None) -> None:
             unsafe_allow_html=True,
             text_alignment="center"
         )
-        if not isinstance(RESULTS_LABELS[p], list):
-            list_step = next((run["steps"] for run in results["runs"] if run["id"] == RESULTS_LABELS[p]), None)
-            nums = next((step["fix_attempts"] for step in list_step if step["id"]==selected_id),None)
-            strval = "Number of Fix Attempts"
+        run_ids = RESULTS_LABELS[p] if isinstance(RESULTS_LABELS[p], list) else [RESULTS_LABELS[p]]
+        counts = [item["fix_attempts"] for saved in results["runs"] if saved["id"] in run_ids
+                  for item in saved["steps"]
+                  if item["id"] == selected_id and item["fix_attempts"] is not None]
+        strval = ("Number of Fix Attempts" if len(run_ids) == 1
+                  else f"Average Number of Fix Attempts Across {len(run_ids)} Runs")
+        if not counts:
+            nums = "N/A"
+        elif len(run_ids) == 1:
+            nums = counts[0]
         else:
-            sum=0
-            length= len(RESULTS_LABELS[p])
-            for x in range(length):
-                list_step = next((run["steps"] for run in results["runs"] if run["id"] == RESULTS_LABELS[p][x]), None)
-                nums = next((step["fix_attempts"] for step in list_step if step["id"]==selected_id),None)
-                sum+=nums
-            nums=sum/length
-            strval = f"Average Number of Fix Attempts Across {length} Runs"
+            nums = sum(counts) / len(counts)
         st.text(f"{strval}:\n", text_alignment="center")
         st.markdown(f"### {nums}", text_alignment="center", anchors=False)
 
@@ -1020,7 +1020,7 @@ def data_visualization_page(results: dict | None) -> None:
     fts=[]
     srr=[]
     tnfa=[]
-    labels = ["Program 1", "Program 2", "Program 3"]
+    labels = ["Program 0", "Program 1", "Program 2"]
     with col1:
         st.header("Program 0")
         st.caption("One final run")
@@ -1085,7 +1085,7 @@ def data_visualization_page(results: dict | None) -> None:
         else:
             run3 = next((run for run in results["runs"] if run["id"] == RESULTS_LABELS[2][ind-1]), None)
             fts3 = run3["first_try_success_rate"]*100
-            largdiff3 = max((inner_dict["largest_difference"] for inner_dict in run3["outputs"].values() if inner_dict["largest_difference"] is not None), default=0)
+            largdiff3 = max((inner_dict["largest_difference"] for inner_dict in run3["outputs"].values() if inner_dict["largest_difference"] is not None), default=None)
             status3=0
             if run3["status"] == "PASS":
                 status3=100
@@ -1101,7 +1101,7 @@ def data_visualization_page(results: dict | None) -> None:
         with st.container(border=True, key="studio_surface_09", horizontal_alignment="center"):
             st.markdown("**First Try Success Rate:**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{fts1}</p>',
+                f'<p style="font-size: 50px;">{round(fts1, 1):g}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1109,7 +1109,7 @@ def data_visualization_page(results: dict | None) -> None:
         with st.container(border=True, key="studio_surface_10", horizontal_alignment="center"):
             st.markdown(f"**First Try Success Rate:**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{fts2}</p>',
+                f'<p style="font-size: 50px;">{round(fts2, 1):g}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1117,7 +1117,7 @@ def data_visualization_page(results: dict | None) -> None:
         with st.container(border=True, key="studio_surface_11", horizontal_alignment="center"):
             st.markdown(f"**First Try Success Rate:**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{fts3:0.1f}</p>',
+                f'<p style="font-size: 50px;">{round(fts3, 1):g}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1145,7 +1145,7 @@ def data_visualization_page(results: dict | None) -> None:
         with st.container(border=True, key="studio_surface_13", horizontal_alignment="center"):
             st.markdown("**Success Rate of Run:**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{status}</p>',
+                f'<p style="font-size: 50px;">{round(status, 1):g}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1162,7 +1162,7 @@ def data_visualization_page(results: dict | None) -> None:
         with st.container(border=True, key="studio_surface_16", horizontal_alignment="center"):  
             st.markdown("**Success Rate of Run:**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{status2}</p>',
+                f'<p style="font-size: 50px;">{round(status2, 1):g}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1172,14 +1172,14 @@ def data_visualization_page(results: dict | None) -> None:
             st.markdown("**Largest Difference:**", text_alignment="center")
             st.caption("Absolute Tolerance of 1e-12", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">{largdiff3:0.2e}</p>',
+                f'<p style="font-size: 50px;">{"Not checked" if largdiff3 is None else f"{largdiff3:0.2e}"}</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
         with st.container(border=True, key="studio_surface_14", horizontal_alignment="center"):
             st.markdown(f"**{strsrr}**", text_alignment="center")
             st.markdown(
-                f'<p style="font-size: 50px;">%{status3:.0f}</p>',
+                f'<p style="font-size: 50px;">{status3:.0f}%</p>',
                 unsafe_allow_html=True,
                 text_alignment="center"
             )
@@ -1446,7 +1446,8 @@ with st.sidebar:
     st.caption("Preview · Read-only")
     with st.expander("About this demo"):
         st.caption("Explore saved code and results without making changes. "
-                   "This is a read-only demo; it doesn't run code or call Gemini.")
+                   "This is a read-only demo; it doesn't run code or change files. "
+                   "With a Gemini key set up, See the code asks Gemini to explain the SAS.")
 
 current_run = load_run(str(selected_dir)) if selected_dir is not None else None
 navigation = st.session_state["studio_view"]

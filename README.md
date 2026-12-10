@@ -57,7 +57,7 @@ Run these from the main project folder.
   To try it without a key, run the saved examples: `python -m src.run_program 0 --code-dir tests/fixtures/program0_generated --reviewed` and `python -m src.run_program 2 --code-dir tests/fixtures/program2_generated --reviewed`. More details: `docs/step_runner.md`
 - **Run the demo:**
   ```
-  python -m streamlit run demo/demo_app.py
+  python -m streamlit run demo/migration_studio.py
   ```
 
 ## Good to know
