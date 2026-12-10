@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 @unittest.skipUnless(shutil.which("git"), "Git is required to check ignore rules")
 class FeedbackArtifactTests(unittest.TestCase):
-    def test_only_generated_feedback_output_tree_is_ignored(self):
+    def test_only_generated_output_is_ignored(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(["git", "init", "--quiet"], cwd=root, check=True,
@@ -25,13 +25,13 @@ class FeedbackArtifactTests(unittest.TestCase):
                 "output/program1_feedback/attempt_2/data/OUTCOME_SAFETY.csv",
                 "output/program1_feedback/custom_run/report.json",
                 "output/validation_report/validation_report.json",
+                "output/studio_program1_code/om.py",
             ]
             legitimate = [
                 "src/program1_integration.py",
                 "tests/fixtures/program1_feedback/expected.csv",
                 "tests/test_feedback_artifacts.py",
                 "manifests/program1.json",
-                "output/program1_feedback_fixtures/expected.csv",
             ]
             result = subprocess.run(
                 ["git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "-z", "--stdin"],

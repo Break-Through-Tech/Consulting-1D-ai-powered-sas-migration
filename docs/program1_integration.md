@@ -72,8 +72,7 @@ generation metadata.
 
 ## Optional validation feedback loop
 
-`run_program1_with_feedback()` from issue #41 / PR #54 is available in this
-combined branch. It generates, reviews, executes, and validates candidates, then
+`run_program1_with_feedback()` (issue #41 / PR #54) generates, reviews, executes, and validates candidates, then
 asks Gemini to repair validation mismatches within a fixed attempt limit. It
 handles Program 1 only; Programs 0 and 2 use separate orchestration.
 
@@ -155,9 +154,9 @@ interruptions such as `KeyboardInterrupt` are not caught.
 ### Feedback history limits
 
 The wrapper returns its complete `attempts` list in memory. Its calls to the
-generation and reviewed-execution functions also create local history, but
-repair requests and candidates awaiting review do not yet have complete
-persistent coverage. See [feedback-loop history limits](translation_history.md#branch-scope-and-related-work).
+generation and reviewed-execution functions also create local history, and each
+repair is linked to the code it replaces. See
+[Program 1 repair provenance](translation_history.md#program-1-repair-provenance).
 Do not use local JSON alone to infer the full loop outcome.
 
 Only the default `output/program1_feedback/` tree is covered by the feedback

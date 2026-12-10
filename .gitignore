@@ -8,21 +8,11 @@ __pycache__/
 .env.*
 !.env.example
 secrets.toml
-/output/program1_reviewed_code/
-/output/data/
+# Everything the pipeline writes. Generated code must be read first, not committed.
+/output/
 # Local translation history (including custom code directories)
 .translation_history/
 translation_history.json
-
-# Generated code, data, and reports from Program 1 feedback-loop runs.
-/output/program1_feedback/
-# Reports written by python -m src.validation_report.
-/output/validation_report/
-# Code written by python -m src.generate_steps. Read it first; do not commit it.
-/output/program*_generated_code/
-/output/step_repairs/
-/output/step_measurements/
 .venv/
-/output/chain_runs/
 /tests/fixtures/program1_generated/.translation_history/
 /tests/fixtures/program1_generated/translation_history.json

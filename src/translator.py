@@ -562,6 +562,14 @@ class GeminiSASTranslator:
 # ---------------------------------------------------------------------------
 # 2. Gemini Translation Client
 # ---------------------------------------------------------------------------
+def _approved(path):
+    """A person must read the saved code before it runs."""
+    try:
+        return input(f"    Read {path}, then type RUN to run it: ") == "RUN"
+    except EOFError:
+        return False
+
+
 def run_translator(*, history_store=None):
     # Ensure export directories exist
     OUTPUT_CODE_DIR.mkdir(parents=True, exist_ok=True)
@@ -616,6 +624,8 @@ def run_translator(*, history_store=None):
             macro_code_path = OUTPUT_CODE_DIR / f"{step_id}.py"
             macro_code_path.write_bytes(code.encode("utf-8"))
             print(f"    Exported macro code to: {macro_code_path}")
+            if not _approved(macro_code_path):
+                return None
 
             # Compile generated macro function into execution scope
             exec(code, exec_scope)
@@ -636,6 +646,8 @@ def run_translator(*, history_store=None):
             step_code_path = OUTPUT_CODE_DIR / f"{step_id}_{output_table}.py"
             step_code_path.write_bytes(code.encode("utf-8"))
             print(f"    Exported step code to: {step_code_path}")
+            if not _approved(step_code_path):
+                return None
 
             # Fresh scope per group so no group can see another group's variables.
             step_scope = dict(exec_scope)
@@ -697,9 +709,14 @@ def run_translator(*, history_store=None):
                             "validation_status": "not_run", "status": "ERROR",
                             "stage": "execution_or_export", "error": error_details(error)})
             raise
+        status = "COMPLETE" if succeeded else "MISSING_OUTPUT"
+        if succeeded is None:
+            status = "REVIEW_REQUIRED"
         history.record({"type": "outcome", "candidate_id": candidate_id,
-                        "validation_status": "not_run",
-                        "status": "COMPLETE" if succeeded else "MISSING_OUTPUT"})
+                        "validation_status": "not_run", "status": status})
+        if succeeded is None:
+            print("    Not approved. Stopping.")
+            return False
         all_passed = all_passed and succeeded
 
     return all_passed

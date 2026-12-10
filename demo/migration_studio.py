@@ -1,7 +1,5 @@
 """Independent, read-only Streamlit walkthrough for Consulting 1D's SAS migration.
 
-This file DOES NOT import or modify demo/old_demo/demo_app.py or hospital_explorer.py.
-
 Run from repository root:
     python -m streamlit run demo/migration_studio.py --server.port 8519
 
@@ -1140,7 +1138,7 @@ def data_visualization_page(results: dict | None) -> None:
             .encode(x="Programs", y="First Try Success Rate")
             .configure(background="#F3F3F3FF")  # Chart background color
         )
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(chart, width="stretch")
     col7,col8,col9 = st.columns(3, gap="small")
     with col7:
         with st.container(border=True, key="studio_surface_12", horizontal_alignment="center"):
@@ -1202,7 +1200,7 @@ def data_visualization_page(results: dict | None) -> None:
             .encode(x="Programs", y="Overall Success Rate")
             .configure(background="#F3F3F3FF")  # Chart background color
         )
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(chart, width="stretch")
 
     col10,col11,col12 = st.columns(3, gap="small")
     with col10:
@@ -1238,7 +1236,7 @@ def data_visualization_page(results: dict | None) -> None:
             .encode(x="Programs", y="Total Number of Fix Attempts")
             .configure(background="#F3F3F3FF")  # Chart background color
         )
-        st.altair_chart(chart, use_container_width=True)
+        st.altair_chart(chart, width="stretch")
     
 
     
@@ -1452,7 +1450,7 @@ with st.sidebar:
         selected_dir = None
         st.caption("No saved run found · preview only")
     st.divider()
-    st.caption("Preview · Read-only")
+    st.caption("Read-only")
     with st.expander("About this demo"):
         st.caption("Explore saved code and results without making changes. "
                    "This is a read-only demo; it doesn't run code or change files. "
@@ -1471,4 +1469,4 @@ elif navigation == "Data Visualization":
 else:
     hospital_page(current_run)
 st.divider()
-st.caption("Consulting 1D · Separate, read-only preview · Results come from the selected saved run")
+st.caption("Consulting 1D · Read-only demo · Shows saved results")

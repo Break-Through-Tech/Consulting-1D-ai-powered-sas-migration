@@ -75,8 +75,8 @@ Program 2 uses `&measure_OM_cnt` from Program 1 and `&RESULTS` from Program 0. T
 
 ## Test it
 ```bash
-python -m pytest tests/test_sas_parser_syntax.py tests/test_sas_parser_program1.py \
-                 tests/test_sas_parser_programs.py tests/test_measure_groups_sync.py -q
+python -m unittest tests.test_sas_parser_syntax tests.test_sas_parser_program1 \
+                   tests.test_sas_parser_programs tests.test_measure_groups_sync
 ```
 | Test file | Checks |
 |---|---|

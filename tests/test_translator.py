@@ -94,6 +94,7 @@ class TranslatorTests(unittest.TestCase):
             data_dir = root / "output" / "data"
 
             with (
+                patch("builtins.input", return_value="RUN"),
                 patch.object(translator, "GeminiSASTranslator", FakeTranslator),
                 patch.object(translator, "DEFAULT_MANIFEST", manifest_path),
                 patch.object(translator, "DEFAULT_GROUP_CONFIG", config_path),

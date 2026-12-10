@@ -127,8 +127,9 @@ triggering another model request.
 ### Legacy translator workflow
 
 `src.translator.run_translator()` saves candidates, request errors, and
-execution/export outcomes. It executes without a review gate and does not
-validate, so records use `review_status="not_recorded"` and
+execution/export outcomes. It asks you to type `RUN` before each file runs, and
+records `REVIEW_REQUIRED` and stops if you don't. It does not record that review
+or validate, so records use `review_status="not_recorded"` and
 `validation_status="not_run"`. Outcomes have top-level `status` and optional
 `error` fields rather than the reviewed runner's nested `result`.
 
