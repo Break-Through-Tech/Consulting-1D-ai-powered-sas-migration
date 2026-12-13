@@ -100,6 +100,21 @@ We did not train a model. We used a pre-trained one (`gemini-3.5-flash-lite`) an
 | Human review before running | Generated code can access your computer |
 | Streamlit | A quick way to build a demo in Python |
 
+### Folders
+
+| Folder | What is in it |
+|---|---|
+| `src/` | The Python code: reader, translator, runner, validator |
+| `data/` | The CMS input data, SAS programs and SAS results |
+| `manifests/` | The SAS programs split into steps (JSON) |
+| `config/` | Which measures belong to each group |
+| `demo/` | The Migration Studio app, its screenshots and walkthrough |
+| `docs/` | Guides for each part, and the README charts |
+| `tests/` | Tests, and the saved Gemini translations they use |
+| `notebooks/` | Scripts that draw the README charts and the `KMeans` comparison |
+| `docker/` | The sandbox for running generated code during measurements |
+| `output/` | Where runs write their files. Not saved in Git |
+
 ### Code highlights
 
 | File | What it does |
