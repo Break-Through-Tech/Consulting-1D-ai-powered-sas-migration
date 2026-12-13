@@ -29,7 +29,7 @@ Uses Gemini to turn SAS programs into Python, then checks that the Python gives 
 - **Small defaults matter.** SAS and numpy calculate percentiles differently, and SAS ignores upper and lower case in column names.
 - **Gemini's code changes between runs,** so every run is checked against SAS and not assumed to be right.
 
-## Data
+## Data Exploration
 
 **Source:** the public CMS [Overall Hospital Quality Star Rating SAS package](https://qualitynet.cms.gov/inpatient/public-reporting/overall-ratings/software), stored in `data/Project_1/`.
 
@@ -76,7 +76,7 @@ For checking results:
 
 Redraw the charts with `python notebooks/readme_charts.py` (needs `pip install matplotlib`).
 
-## Our approach
+## Model Development
 
 1. **Read the SAS:** split each program into small steps and record each step's inputs and outputs in a manifest (`manifests/`).
 2. **Translate:** Gemini turns the steps into Python. A person reads the code before it runs.
@@ -131,7 +131,7 @@ We did not train a model. We used a pre-trained one (`gemini-3.5-flash-lite`) an
 | `src/baseline/` | Hand-written Python for all three programs, used as a comparison |
 | `demo/migration_studio.py` | The demo app |
 
-## Results
+## Results and Key Findings
 
 A full run on the saved, reviewed translations:
 
@@ -200,7 +200,7 @@ A Streamlit web app that walks through the whole migration in the browser. It re
 - **Column name case.** SAS ignores it and pandas does not. We made the step runner ignore case too.
 - **Getting it right the first time.** The first run of the saved Program 2 code ran only 6 of 31 steps. It took 11 rounds of retries with feedback, and about half of them came from case.
 
-## Setup
+## Setup and Installation
 
 You need Python 3.11 or newer.
 
