@@ -335,4 +335,4 @@ AI Studio Coach: Ananya Devarakonda.
 
 ## License
 
-Not chosen yet.
+[MIT](LICENSE). This covers our code and docs. The CMS data and SAS programs in `data/` come from CMS and keep their own terms.
